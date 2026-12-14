@@ -14,7 +14,7 @@
   header { position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(env(safe-area-inset-top) + 12px) 16px 10px; border-bottom:1px solid var(--line); }
   .top { display:flex; align-items:center; justify-content:space-between; margin:0 0 10px; }
   h1 { font-size:20px; margin:0; }
-  .refresh { font-size:14px; padding:6px 12px; border-radius:999px; background:var(--accent); color:#fff; text-decoration:none; }
+  .sched { font-size:12px; color:var(--sub); }
   .row { display:flex; gap:8px; }
   input, select { font:inherit; font-size:16px; padding:9px 11px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); }
   input { flex:1; min-width:0; }
@@ -40,7 +40,7 @@
 </head>
 <body>
 <header>
-  <div class="top"><h1>주간 키워드 사전</h1><a class="refresh" href="https://github.com/Philippark-cmd/Meeting-caption/actions/workflows/update-keywords.yml" target="_blank" rel="noopener">지금 갱신</a></div>
+  <div class="top"><h1>주간 키워드 사전</h1><span class="sched">매주 월·목 아침 갱신</span></div>
   <div class="row">
     <input id="q" type="search" placeholder="키워드·내용 검색 (전체 주차)">
     <select id="week"></select>

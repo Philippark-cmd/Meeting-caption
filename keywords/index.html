@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>주간 키워드 사전</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1f; --sub:#6b6b70; --line:#e3e3e0; --accent:#2f5bd3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141416; --card:#1f1f22; --ink:#ececee; --sub:#9a9aa0; --line:#333338; --accent:#7f9cff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; line-height:1.55; -webkit-text-size-adjust:100%; }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(env(safe-area-inset-top) + 12px) 16px 10px; border-bottom:1px solid var(--line); }
+  h1 { font-size:20px; margin:0 0 10px; }
+  .row { display:flex; gap:8px; }
+  input, select { font:inherit; font-size:16px; padding:9px 11px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); }
+  input { flex:1; min-width:0; }
+  .chips { display:flex; gap:6px; overflow-x:auto; margin-top:10px; padding-bottom:2px; }
+  .chip { flex:none; font-size:14px; padding:5px 12px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  .chip.on { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  main { padding:12px 16px 40px; max-width:720px; margin:0 auto; }
+  .weekhead { font-size:14px; color:var(--sub); margin:14px 2px 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; margin-bottom:10px; overflow:hidden; }
+  .card summary { list-style:none; padding:14px; cursor:pointer; }
+  .card summary::-webkit-details-marker { display:none; }
+  .tag { display:inline-block; font-size:12px; color:var(--accent); border:1px solid var(--accent); border-radius:6px; padding:0 6px; margin-right:6px; vertical-align:2px; }
+  .title { font-weight:700; font-size:17px; }
+  .meaning { margin:6px 0 0; color:var(--sub); font-size:15px; }
+  .body { padding:0 14px 14px; font-size:15px; }
+  .body h3 { font-size:13px; color:var(--sub); margin:14px 0 4px; font-weight:600; }
+  .body p { margin:0; }
+  .body ul { margin:0; padding-left:18px; }
+  .body a { color:var(--accent); word-break:break-all; }
+  .empty { text-align:center; color:var(--sub); padding:40px 0; }
+  mark { background:#ffe58a; color:#000; border-radius:2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>주간 키워드 사전</h1>
+  <div class="row">
+    <input id="q" type="search" placeholder="키워드·내용 검색 (전체 주차)">
+    <select id="week"></select>
+  </div>
+  <div class="chips" id="cats"></div>
+</header>
+<main id="list"><p class="empty">불러오는 중…</p></main>
+<script>
+const CATS = ["전체","정치","경제","금융","사회","국제","밈"];
+let data = [], cat = "전체";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function hl(s, q) {
+  const t = esc(s);
+  if (!q) return t;
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  return t.replace(re, m => `<mark>${m}</mark>`);
+}
+function text(k) {
+  return [k.title, k.category, k.meaning, k.why, k.background, k.origin, k.usage,
+    ...(k.related||[]).map(r => r.term + " " + r.desc)].join(" ").toLowerCase();
+}
+function card(k, q) {
+  const sec = (h, v) => v ? `<h3>${h}</h3><p>${hl(v, q)}</p>` : "";
+  const rel = (k.related||[]).length ? `<h3>관련 용어</h3><ul>${k.related.map(r => `<li><b>${hl(r.term,q)}</b>: ${hl(r.desc,q)}</li>`).join("")}</ul>` : "";
+  const src = (k.sources||[]).length ? `<h3>출처</h3><ul>${k.sources.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join("")}</ul>` : "";
+  return `<details class="card"${q ? " open" : ""}><summary><span class="tag">${esc(k.category)}</span><span class="title">${hl(k.title,q)}</span><p class="meaning">${hl(k.meaning,q)}</p></summary>
+  <div class="body">${sec("왜 지금 화제인가", k.why)}${sec("배경", k.background)}${sec("유래", k.origin)}${sec("이렇게 쓴다", k.usage)}${rel}${src}</div></details>`;
+}
+function render() {
+  const q = $("q").value.trim();
+  const ql = q.toLowerCase();
+  const wsel = $("week").value;
+  let html = "";
+  for (const w of data) {
+    if (!q && wsel !== "all" && w.id !== wsel) continue;
+    const ks = w.keywords.filter(k => (cat === "전체" || k.category === cat) && (!ql || text(k).includes(ql)));
+    if (!ks.length) continue;
+    html += `<div class="weekhead">${esc(w.label)} · ${esc(w.start.slice(5).replace("-","/"))}~${esc(w.end.slice(5).replace("-","/"))}</div>` + ks.map(k => card(k, q)).join("");
+  }
+  $("list").innerHTML = html || `<p class="empty">해당하는 키워드가 없습니다.</p>`;
+}
+function initCats() {
+  $("cats").innerHTML = CATS.map(c => `<button class="chip${c===cat?" on":""}" data-c="${c}">${c}</button>`).join("");
+  $("cats").onclick = e => { const c = e.target.dataset.c; if (!c) return; cat = c; initCats(); render(); };
+}
+fetch("data/keywords.json", { cache: "no-cache" }).then(r => r.json()).then(j => {
+  data = j.weeks.sort((a, b) => b.start.localeCompare(a.start));
+  $("week").innerHTML = data.map(w => `<option value="${esc(w.id)}">${esc(w.label)}</option>`).join("") + `<option value="all">전체 주차</option>`;
+  initCats(); render();
+}).catch(() => { $("list").innerHTML = `<p class="empty">데이터를 불러오지 못했습니다.</p>`; });
+$("q").addEventListener("input", render);
+$("week").addEventListener("change", render);
+</script>
+</body>
+</html>

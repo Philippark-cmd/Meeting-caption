@@ -1,6 +1,7 @@
 name: 키워드 지금 갱신
 
-# 수동 실행 전용. 저장소에 쓰기 권한이 있는 사람(소유자)만 실행할 수 있다.
+# 수동 실행 전용. GitHub 규칙상 저장소에 쓰기 권한이 있는 사람(소유자)만 실행할 수 있다.
+# 인증은 Claude 구독(Max) 토큰(CLAUDE_CODE_OAUTH_TOKEN)을 쓰므로 별도 API 요금이 없다.
 on:
   workflow_dispatch:
 
@@ -14,22 +15,43 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - name: 기간 계산 (한국 시간)
+        id: range
+        run: |
+          today=$(TZ=Asia/Seoul date +%F)
+          dow=$(TZ=Asia/Seoul date +%u)   # 1=월
+          start=$(TZ=Asia/Seoul date -d "$today -$((dow-1)) days" +%F)
+          echo "today=$today" >> "$GITHUB_OUTPUT"
+          echo "start=$start" >> "$GITHUB_OUTPUT"
+
+      - name: 키워드 조사 (Claude)
+        uses: anthropics/claude-code-action@v1
         with:
-          python-version: "3.12"
-      - run: pip install "anthropic>=2.20,<3"
-      - name: 키워드 조사
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python scripts/update_keywords.py
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --max-turns 60
+            --allowedTools "WebSearch,WebFetch,Read,Edit,Write,Bash(python3 -m json.tool:*)"
+          prompt: |
+            keywords/data/keywords.json 의 "주간 키워드 사전"을 갱신한다. 한국어로, 과장 없이 담백하게 쓴다. 읽는 사람은 경제·시사 초보다.
+
+            기간: ${{ steps.range.outputs.start }} ~ ${{ steps.range.outputs.today }} (한국 시간, 이번 주 월요일부터 오늘까지).
+
+            1. 웹 검색으로 이 기간 한국에서 화제가 된 금융/경제/정치/사회/국제 키워드와 밈을 10~12개 고른다(밈 2~3개 포함). 데일리25 주간 이슈, 토픽나우 주간 경제, 인스타공백닷컴 밈 사전 같은 정리 기사를 먼저 보고 원문으로 사실을 확인한다. 숫자·날짜·인물은 출처에 있는 것만 쓰고, 확정되지 않은 것은 그렇다고 쓴다. 기간 밖의 일은 넣지 않는다. 지난 주차에 이미 다룬 키워드는 새 진전이 있을 때만 다시 넣는다.
+            2. 기존 주차 객체와 같은 구조로 쓴다: id(시작일의 ISO 주차, 예 2026-W51), label("YYYY년 M월 N주차 (중간 집계)", 그 주 목요일이 속한 달 기준 N번째 주), start(${{ steps.range.outputs.start }}), end(${{ steps.range.outputs.today }}), published(${{ steps.range.outputs.today }}), keywords[]. 키워드 필드: title, category(정치/경제/금융/사회/국제/밈 중 하나), meaning, why, background, 밈은 origin과 usage 추가, related[{term,desc}] 1~3개, sources[{name,url}] 1개 이상.
+            3. 같은 id 주차가 이미 있으면 그 객체를 새 것으로 교체하고, 없으면 weeks 배열 맨 앞에 넣는다. 다른 주차와 다른 파일은 건드리지 않는다.
+            4. python3 -m json.tool keywords/data/keywords.json 으로 JSON이 올바른지 확인한다. 커밋과 푸시는 하지 않는다(다음 단계가 한다).
+
       - name: 반영
         run: |
+          python3 -m json.tool keywords/data/keywords.json > /dev/null
           git config user.name "keywords-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add keywords/data/keywords.json
-          git diff --cached --quiet && exit 0
-          git commit -m "키워드 사전 수동 갱신 $(TZ=Asia/Seoul date +%F)"
+          git diff --cached --quiet && { echo "변경 없음"; exit 0; }
+          git commit -m "키워드 사전 수동 갱신 ${{ steps.range.outputs.today }}"
           git push

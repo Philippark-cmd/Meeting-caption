@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 바뀐 파일 확인
+        id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -31,14 +32,18 @@ jobs:
           echo "$files"
           if [ "$files" != "keywords/data/keywords.json" ]; then
             echo "keywords.json 외의 파일이 바뀌어 자동 머지하지 않습니다."
-            exit 1
+            echo "only_keywords=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "only_keywords=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v4
+        if: steps.files.outputs.only_keywords == 'true'
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: JSON 검증
+        if: steps.files.outputs.only_keywords == 'true'
         run: |
           python3 - <<'PY'
           import json
@@ -58,12 +63,14 @@ jobs:
           PY
 
       - name: 머지
+        if: steps.files.outputs.only_keywords == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api -X PUT "repos/${{ github.repository }}/pulls/$PR/merge" -f merge_method=squash
 
       - name: 페이지 다시 빌드 요청
+        if: steps.files.outputs.only_keywords == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "빌드 요청 실패(자동 빌드에 맡김)"

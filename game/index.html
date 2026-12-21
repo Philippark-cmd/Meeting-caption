@@ -16,7 +16,7 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
     font-family:-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-    overscroll-behavior:none; -webkit-user-select:none; user-select:none; touch-action:none; }
+    overscroll-behavior:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:none; -webkit-text-size-adjust:100%; }
   #app { height:100%; display:flex; flex-direction:column; align-items:center;
     padding:calc(env(safe-area-inset-top) + 8px) 10px calc(env(safe-area-inset-bottom) + 10px); gap:8px; }
   header { width:100%; max-width:440px; display:flex; align-items:center; gap:8px; }
@@ -357,7 +357,19 @@
 
   document.addEventListener('visibilitychange', () => { if (document.hidden && running && !paused && !over) togglePause(); });
   window.addEventListener('resize', resize);
-  document.addEventListener('gesturestart', e => e.preventDefault());
+  // iPhone 확대 막기: 버튼/판에서는 기본 터치 동작을 끄고, 그 밖에서는 빠른 두 번 탭과 두 손가락 확대를 막음
+  [document.getElementById('controls'), boardCv].forEach(el =>
+    el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }));
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', e => {
+    const now = Date.now();
+    if (now - lastTouchEnd < 350) e.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || e.scale !== undefined && e.scale !== 1) e.preventDefault(); }, { passive: false });
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev =>
+    document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+  document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
 
   $('best').textContent = best ? `최고 점수 ${best.toLocaleString()}` : '';
   resize();

@@ -258,5 +258,337 @@
   "fps": 12,
   "gifW": 480,
   "gifH": 384
+ },
+ {
+  "id": "y_crossing",
+  "title": "해 질 녘 건널목",
+  "desc": "노을 진 동네의 건널목. 경보등이 번갈아 깜빡이고 차단기가 내려간 사이로 전철이 지나갑니다.",
+  "w": 192,
+  "h": 128,
+  "frames": 48,
+  "cols": 6,
+  "rows": 8,
+  "fps": 12,
+  "gifW": 384,
+  "gifH": 256
+ },
+ {
+  "id": "y_tatami_room",
+  "title": "다다미방의 겨울밤",
+  "desc": "코타츠 위에 귤과 카세트 플레이어. 브라운관 TV 속 게임 화면이 흘러가고 그 푸른빛이 방을 비춥니다. 창밖엔 도시의 밤이 보입니다.",
+  "w": 160,
+  "h": 120,
+  "frames": 32,
+  "cols": 5,
+  "rows": 7,
+  "fps": 8,
+  "gifW": 480,
+  "gifH": 360
+ },
+ {
+  "id": "y_vending",
+  "title": "자판기 불빛 골목",
+  "desc": "한밤 주택가 골목에 자판기 두 대가 환하게 켜져 있습니다. 나방이 불빛을 맴돌고, 옆에 앉은 고양이가 꼬리를 흔듭니다.",
+  "w": 128,
+  "h": 160,
+  "frames": 32,
+  "cols": 7,
+  "rows": 5,
+  "fps": 8,
+  "gifW": 384,
+  "gifH": 480
+ },
+ {
+  "id": "y_konbini",
+  "title": "비 오는 밤의 편의점",
+  "desc": "비 내리는 밤, 동네 편의점만 환하게 불을 밝혔습니다. 젖은 바닥에 가게 불빛이 번지고 우산 쓴 손님이 지나갑니다.",
+  "w": 192,
+  "h": 128,
+  "frames": 24,
+  "cols": 4,
+  "rows": 6,
+  "fps": 12,
+  "gifW": 384,
+  "gifH": 256
+ },
+ {
+  "id": "y_seaside_train",
+  "title": "여름 바닷가 전철",
+  "desc": "뭉게구름이 피어오른 한여름. 바닷가 제방 위로 크림색과 초록색의 작은 전철이 달려갑니다.",
+  "w": 192,
+  "h": 112,
+  "frames": 48,
+  "cols": 6,
+  "rows": 8,
+  "fps": 12,
+  "gifW": 384,
+  "gifH": 224
+ },
+ {
+  "id": "y_yatai",
+  "title": "라멘 포장마차",
+  "desc": "늦은 밤 길가의 작은 포장마차. 빨간 초롱이 흔들리고 냄비에서 김이 피어오릅니다. 손님 하나가 조용히 앉아 있습니다.",
+  "w": 160,
+  "h": 120,
+  "frames": 24,
+  "cols": 5,
+  "rows": 5,
+  "fps": 10,
+  "gifW": 480,
+  "gifH": 360
+ },
+ {
+  "id": "y_rooftop",
+  "title": "옥상의 저녁",
+  "desc": "맨션 옥상에 널린 빨래가 저녁 바람에 흔들립니다. 해가 지는 하늘 아래로 고가 위 전철이 지나가고 까마귀가 날아갑니다.",
+  "w": 160,
+  "h": 120,
+  "frames": 32,
+  "cols": 5,
+  "rows": 7,
+  "fps": 10,
+  "gifW": 480,
+  "gifH": 360
+ },
+ {
+  "id": "y_city_pop_drive",
+  "title": "시티팝 드라이브",
+  "desc": "줄무늬 해가 지는 해안 도로를 빨간 쿠페가 달립니다. 야자수가 휙휙 지나가고 바다엔 노을이 길게 비칩니다.",
+  "w": 192,
+  "h": 112,
+  "frames": 24,
+  "cols": 4,
+  "rows": 6,
+  "fps": 12,
+  "gifW": 384,
+  "gifH": 224
+ },
+ {
+  "id": "x_sakura_city",
+  "title": "벚꽃 강변의 오후",
+  "desc": "벚나무 아래 강변 난간에 기대 도시를 바라보는 사람들. 물결이 반짝이고 꽃잎이 날립니다. 파스텔 색감의 로파이 도시 풍경입니다.",
+  "w": 256,
+  "h": 128,
+  "frames": 24,
+  "cols": 4,
+  "rows": 6,
+  "fps": 5,
+  "gifW": 512,
+  "gifH": 256,
+  "credit": {
+   "author": "kotnaszynce",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/animated-cityscape-backgroundwallpaper",
+   "original": "animated cityscape background/wallpaper"
+  }
+ },
+ {
+  "id": "x_neon_city",
+  "title": "비 내리는 네온 도시",
+  "desc": "한밤의 빌딩 숲에 비가 내리고, 창문마다 색색의 네온이 켜졌다 꺼집니다.",
+  "w": 150,
+  "h": 150,
+  "frames": 50,
+  "cols": 8,
+  "rows": 7,
+  "fps": 8,
+  "gifW": 450,
+  "gifH": 450,
+  "credit": {
+   "author": "cottonball",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/neon-city-0",
+   "original": "neon city"
+  }
+ },
+ {
+  "id": "x_rainy_window",
+  "title": "비 오는 창가의 촛불",
+  "desc": "오래된 서재의 아치형 창밖으로 비가 내립니다. 앙상한 나무 너머 안개가 끼고 촛불이 일렁입니다.",
+  "w": 320,
+  "h": 180,
+  "frames": 35,
+  "cols": 5,
+  "rows": 7,
+  "fps": 10,
+  "gifW": 640,
+  "gifH": 360,
+  "credit": {
+   "author": "jaymeehuynh (Fading Pixels)",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/animated-lofi-pixel-art-background-320x180",
+   "original": "Animated Lofi Pixel Art Background (320x180)"
+  }
+ },
+ {
+  "id": "x_mountain_dusk",
+  "title": "해 질 녘 산길",
+  "desc": "보랏빛 노을 아래 달이 뜬 산. 숲이 겹겹이 흘러가며 차창 밖 풍경처럼 지나갑니다.",
+  "w": 272,
+  "h": 160,
+  "frames": 46,
+  "cols": 6,
+  "rows": 8,
+  "fps": 12,
+  "gifW": 544,
+  "gifH": 320,
+  "credit": {
+   "author": "ansimuz (Luis Zuno)",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/mountain-at-dusk-background",
+   "original": "Mountain at Dusk Background"
+  }
+ },
+ {
+  "id": "x_skyline_night",
+  "title": "항구 도시의 밤",
+  "desc": "푸른 밤하늘 아래 고층 빌딩이 늘어선 항구 도시. 창문 불빛이 깜빡이고 바다 위 반사가 일렁입니다.",
+  "w": 250,
+  "h": 170,
+  "frames": 32,
+  "cols": 5,
+  "rows": 7,
+  "fps": 8,
+  "gifW": 500,
+  "gifH": 340,
+  "credit": {
+   "author": "FabinhoSC",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/skyline-background",
+   "original": "Skyline Background"
+  }
+ },
+ {
+  "id": "x_skyline_sunset",
+  "title": "노을 진 도시의 수면",
+  "desc": "주황빛 노을에 뭉게구름이 물든 저녁. 도시의 실루엣과 물 위의 빛줄기가 천천히 흔들립니다.",
+  "w": 250,
+  "h": 170,
+  "frames": 32,
+  "cols": 5,
+  "rows": 7,
+  "fps": 8,
+  "gifW": 500,
+  "gifH": 340,
+  "credit": {
+   "author": "FabinhoSC",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/skyline-background",
+   "original": "Skyline Background"
+  }
+ },
+ {
+  "id": "x_monorail",
+  "title": "모노레일이 지나는 밤",
+  "desc": "보랏빛 밤하늘 아래 겹겹이 선 빌딩 사이로 모노레일이 오갑니다. 네 가지 색만으로 그린 도시입니다.",
+  "w": 160,
+  "h": 144,
+  "frames": 80,
+  "cols": 9,
+  "rows": 9,
+  "fps": 12,
+  "gifW": 480,
+  "gifH": 432,
+  "credit": {
+   "author": "FisherG",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/parallax-city-night-4-colors",
+   "original": "Parallax City - Night (4 Colors)"
+  }
+ },
+ {
+  "id": "x_warped_city",
+  "title": "초밥집 간판이 빛나는 거리",
+  "desc": "네온 간판이 촘촘한 미래 도시의 밤. 초밥집과 전광판 간판이 저마다 깜빡이고, 멀리 붉은 지평선이 보입니다.",
+  "w": 256,
+  "h": 208,
+  "frames": 48,
+  "cols": 7,
+  "rows": 7,
+  "fps": 10,
+  "gifW": 512,
+  "gifH": 416,
+  "credit": {
+   "author": "ansimuz (Luis Zuno)",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/warped-city",
+   "original": "Warped City"
+  }
+ },
+ {
+  "id": "x_cp_street",
+  "title": "네온 골목의 비",
+  "desc": "한자와 네온 간판이 겹친 골목을 천천히 훑어봅니다. 원본은 정지된 그림이고, 시선 이동과 빗줄기는 갤러리에서 더했습니다.",
+  "w": 320,
+  "h": 192,
+  "frames": 64,
+  "cols": 7,
+  "rows": 10,
+  "fps": 12,
+  "gifW": 640,
+  "gifH": 384,
+  "credit": {
+   "author": "ansimuz (Luis Zuno)",
+   "license": "CC-BY 3.0",
+   "url": "https://opengameart.org/content/cyberpunk-street-environment",
+   "original": "Cyberpunk Street Environment"
+  }
+ },
+ {
+  "id": "x_cp_sunset_city",
+  "title": "분홍빛 도시의 저녁",
+  "desc": "분홍 노을 속에 빌딩이 겹겹이 서 있는 도시. 가까운 건물일수록 크게 움직여 깊이가 느껴집니다. 원본은 레이어로 나뉜 정지 배경입니다.",
+  "w": 288,
+  "h": 162,
+  "frames": 40,
+  "cols": 5,
+  "rows": 8,
+  "fps": 10,
+  "gifW": 576,
+  "gifH": 324,
+  "credit": {
+   "author": "CraftPix.net",
+   "license": "OGA-BY 3.0",
+   "url": "https://opengameart.org/content/city-parallax-background-with-buildings-pixel-art",
+   "original": "City Parallax Background with Buildings Pixel Art"
+  }
+ },
+ {
+  "id": "x_cp_night_city",
+  "title": "구름 낀 밤의 빌딩가",
+  "desc": "푸른 밤하늘에 구름이 걸린 빌딩가. 창문 불빛이 하나둘 켜졌다 꺼집니다. 원본은 레이어로 나뉜 정지 배경입니다.",
+  "w": 288,
+  "h": 162,
+  "frames": 40,
+  "cols": 5,
+  "rows": 8,
+  "fps": 10,
+  "gifW": 576,
+  "gifH": 324,
+  "credit": {
+   "author": "CraftPix.net",
+   "license": "OGA-BY 3.0",
+   "url": "https://opengameart.org/content/night-city-pixel-art-background",
+   "original": "Night city pixel art background"
+  }
+ },
+ {
+  "id": "x_cp_sea",
+  "title": "바다 위의 뭉게구름",
+  "desc": "저녁 햇살에 물든 커다란 뭉게구름이 바다 위에 떠 있습니다. 구름이 천천히 흐르고 수면이 잔잔히 흔들립니다.",
+  "w": 288,
+  "h": 162,
+  "frames": 40,
+  "cols": 5,
+  "rows": 8,
+  "fps": 10,
+  "gifW": 576,
+  "gifH": 324,
+  "credit": {
+   "author": "CraftPix.net",
+   "license": "OGA-BY 3.0",
+   "url": "https://opengameart.org/content/sunset-clouds-over-the-sea-pixel-background",
+   "original": "Sunset Clouds Over The Sea Pixel Background"
+  }
  }
 ]

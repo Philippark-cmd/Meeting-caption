@@ -63,7 +63,9 @@
   #info .no { font-size:11px; letter-spacing:.2em; color:var(--accent); }
   #info h2 { margin:4px 0 6px; font-size:20px; }
   #info p { margin:0 0 8px; color:var(--sub); font-size:14px; line-height:1.55; }
-  #info .meta { font-size:12px; color:rgba(255,255,255,.45); margin-bottom:12px; }
+  #info .meta { font-size:12px; color:rgba(255,255,255,.45); margin-bottom:6px; }
+  #info .credit { margin-bottom:12px; }
+  #info .credit a { color:var(--accent); }
   .row { display:flex; gap:8px; }
   .row button, .row a { flex:1; text-align:center; text-decoration:none; border-radius:10px; padding:11px 0; font-size:14px; border:1px solid var(--line); background:rgba(255,255,255,.06); color:var(--ink); }
   .row .dl { background:var(--accent); color:#1b150e; border-color:transparent; font-weight:700; flex:1.6; }
@@ -100,6 +102,7 @@
   <h2 id="infoTitle"></h2>
   <p id="infoDesc"></p>
   <div class="meta" id="infoMeta"></div>
+  <div class="meta credit" id="infoCredit"></div>
   <div class="row">
     <button id="prevBtn" aria-label="이전 작품">‹ 이전</button>
     <a class="dl" id="dlBtn" href="#" download>GIF 내려받기</a>
@@ -109,16 +112,16 @@
 </div>
 
 <div id="list">
-  <header><h3>작품 목록 (20점)</h3><button class="chip" id="listClose">닫기</button></header>
+  <header><h3>작품 목록 (40점)</h3><button class="chip" id="listClose">닫기</button></header>
   <div id="grid"></div>
-  <p class="note">모든 작품은 이 갤러리를 위해 코드로 직접 그린 도트 애니메이션입니다. 그림을 누르면 그 작품 앞으로 이동합니다.</p>
+  <p class="note">1·2관과 4관의 대부분은 이 갤러리를 위해 코드로 직접 그린 작품입니다. 3관과 4관 일부는 OpenGameArt.org에서 재배포가 허용된(CC0, CC-BY 3.0, OGA-BY 3.0) 작품을 가져와 실었고, 작가 이름은 각 작품 설명에 적었습니다. 정지된 원본에는 갤러리에서 움직임을 더했습니다. 그림을 누르면 그 작품 앞으로 이동합니다.</p>
 </div>
 
 <div id="intro">
   <div class="card">
     <h1>도트 갤러리</h1>
     <div class="en">PIXEL MOTION GALLERY</div>
-    <p>두 개의 전시실에 움직이는 도트 그림 20점이 걸려 있습니다.<br>천천히 걸으며 둘러보세요.</p>
+    <p>네 개의 전시실에 움직이는 도트 그림 40점이 걸려 있습니다.<br>천천히 걸으며 둘러보세요.</p>
     <div class="howto" id="howto"></div>
     <div class="bar"><i id="bar"></i></div>
     <button id="enter">불러오는 중…</button>

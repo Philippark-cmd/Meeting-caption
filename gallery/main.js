@@ -1,0 +1,814 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+
+// ---------------------------------------------------------------------------
+// 기본 설정
+// ---------------------------------------------------------------------------
+const EYE = 1.6;
+const ROOM_H = 4.2;
+const HALF_X = 12, HALF_Z = 6;          // 전체 공간: x -12~12, z -6~6 (두 전시실)
+const DOOR_HALF = 1.4, DOOR_H = 3.0;    // 가운데 칸막이 문
+const ART_CY = 1.68;                    // 작품 중심 높이
+
+const ROOMS = [
+  { name: '1관 · 밤의 온기', wall: '#ebe5da', trim: '#3b2c21',
+    ids: ['lighthouse', 'alley', 'campfire', 'cat_window', 'snow_cabin', 'candle', 'rainy_coffee', 'fireflies', 'lanterns', 'night_train'] },
+  { name: '2관 · 먼 곳의 풍경', wall: '#2b3442', trim: '#1a1f27',
+    ids: ['space_whale', 'cherry', 'goldfish', 'aurora', 'sunset_sea', 'galaxy', 'retro_grid', 'jellyfish', 'windmill', 'tiny_planet'] },
+];
+
+// 벽면 자리 (관람 순서). n: 작품이 바라보는 방향
+function slotsFor(room) {
+  const s = room === 0 ? -1 : 1;           // 1관은 x<0, 2관은 x>0
+  const list = [];
+  const xs = room === 0 ? [-9, -6, -3] : [3, 6, 9];
+  for (const x of xs) list.push({ p: [x, ART_CY, -HALF_Z], n: [0, 0, 1] });           // 북쪽 벽
+  if (room === 0) {
+    list.push({ p: [-0.15, ART_CY, -3.7], n: [-1, 0, 0] });
+    list.push({ p: [-0.15, ART_CY, 3.7], n: [-1, 0, 0] });
+  } else {
+    list.push({ p: [HALF_X, ART_CY, -2.6], n: [-1, 0, 0] });
+    list.push({ p: [HALF_X, ART_CY, 2.6], n: [-1, 0, 0] });
+  }
+  for (const x of [...xs].reverse()) list.push({ p: [x, ART_CY, HALF_Z], n: [0, 0, -1] }); // 남쪽 벽
+  if (room === 0) {
+    list.push({ p: [-HALF_X, ART_CY, 2.6], n: [1, 0, 0] });
+    list.push({ p: [-HALF_X, ART_CY, -2.6], n: [1, 0, 0] });
+  } else {
+    list.push({ p: [0.15, ART_CY, 3.7], n: [1, 0, 0] });
+    list.push({ p: [0.15, ART_CY, -3.7], n: [1, 0, 0] });
+  }
+  return list;
+}
+
+const FRAME_STYLES = [
+  { color: '#2e2119', metal: 0.0, rough: 0.55 },   // 호두나무
+  { color: '#141414', metal: 0.1, rough: 0.4 },    // 검정
+  { color: '#b08a3e', metal: 0.85, rough: 0.35 },  // 금색
+  { color: '#c9a77c', metal: 0.0, rough: 0.6 },    // 밝은 원목
+];
+
+// ---------------------------------------------------------------------------
+// 화면 요소
+// ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const canvas = $('view');
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (isTouch) document.body.classList.add('touch');
+
+$('howto').innerHTML = isTouch
+  ? '<b>이동</b><span>왼쪽 아래 조이스틱</span><b>둘러보기</b><span>화면을 끌기</span><b>감상</b><span>그림을 탭</span>'
+  : '<b>이동</b><span>W A S D 또는 방향키 (Shift: 빠르게)</span><b>둘러보기</b><span>마우스로 끌기</span><b>감상</b><span>그림을 클릭 · Esc로 닫기</span>';
+
+// ---------------------------------------------------------------------------
+// 렌더러, 장면
+// ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 2 : 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#16130f');
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.32;
+
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 60);
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+// ---------------------------------------------------------------------------
+// 캔버스로 만드는 질감
+// ---------------------------------------------------------------------------
+function rand(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+function canvasTex(w, h, draw, { repeat = null, srgb = true } = {}) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = maxAniso;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
+  return t;
+}
+
+function woodFloor() {
+  return canvasTex(1024, 1024, (g, w, h) => {
+    const r = rand(7);
+    const cols = ['#7a5034', '#865a3a', '#6f4830', '#8f6440', '#7e5536', '#6a432b'];
+    const pw = 64;
+    for (let x = 0; x < w; x += pw) {
+      let y = -r() * 300;
+      while (y < h) {
+        const len = 220 + r() * 300;
+        g.fillStyle = cols[Math.floor(r() * cols.length)];
+        g.fillRect(x, y, pw, len);
+        // 나뭇결
+        for (let k = 0; k < 18; k++) {
+          const gx = x + r() * pw;
+          g.strokeStyle = `rgba(${r() < 0.5 ? '40,24,14' : '170,120,80'},${0.08 + r() * 0.12})`;
+          g.lineWidth = 0.6 + r() * 1.4;
+          g.beginPath();
+          g.moveTo(gx, y);
+          for (let yy = y; yy < y + len; yy += 16) g.lineTo(gx + Math.sin(yy * 0.02 + k) * 2.5, yy);
+          g.stroke();
+        }
+        g.fillStyle = 'rgba(25,14,8,.75)';
+        g.fillRect(x, y + len - 2, pw, 2);
+        y += len;
+      }
+      g.fillStyle = 'rgba(25,14,8,.8)';
+      g.fillRect(x + pw - 2, 0, 2, h);
+    }
+  }, { repeat: [6, 3] });
+}
+
+function plaster(seed) {
+  return canvasTex(256, 256, (g, w, h) => {
+    const r = rand(seed);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) {
+      const v = 228 + Math.floor(r() * 27);
+      g.fillStyle = `rgba(${v},${v},${v},.35)`;
+      g.fillRect(r() * w, r() * h, 1 + r() * 3, 1 + r() * 3);
+    }
+  });
+}
+
+function poolTex() {
+  // 천장 조명이 벽에 만드는 빛 웅덩이 (위쪽이 더 밝고 가장자리는 0으로 사라진다)
+  return canvasTex(128, 160, (g, w, h) => {
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (x + 0.5 - w / 2) / (w / 2);
+        const dy = (y + 0.5 - h * 0.42) / (h * (y < h * 0.42 ? 0.42 : 0.58));
+        const d = Math.min(1, Math.hypot(dx, dy));
+        const v = Math.pow(1 - d, 1.6) * (1 - 0.35 * Math.max(0, (y / h) - 0.4));
+        const i = (y * w + x) * 4;
+        img.data[i] = 255; img.data[i + 1] = 232; img.data[i + 2] = 194; img.data[i + 3] = Math.round(v * 255);
+      }
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+
+function shadowTex() {
+  return canvasTex(128, 128, (g, w, h) => {
+    const grd = g.createRadialGradient(w / 2, h / 2, w * 0.25, w / 2, h / 2, w * 0.5);
+    grd.addColorStop(0, 'rgba(0,0,0,1)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  }, { srgb: false });
+}
+
+function textTex(w, h, draw) {
+  return canvasTex(w, h, (g) => { g.textBaseline = 'alphabetic'; draw(g, w, h); });
+}
+const FONT = '-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+
+// ---------------------------------------------------------------------------
+// 방 만들기
+// ---------------------------------------------------------------------------
+const colliders = [];   // 벤치 등 {x0,x1,z0,z1}
+const occluders = [];   // 작품 고를 때 시선을 가리는 벽
+
+function box(w, h, d, mat, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  scene.add(m);
+  return m;
+}
+
+function wall(...args) {
+  const m = box(...args);
+  occluders.push(m);
+  return m;
+}
+
+function wallMaterial(color, rx, ry, seed) {
+  const t = plaster(seed);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  return new THREE.MeshStandardMaterial({ color, map: t, roughness: 0.92, metalness: 0 });
+}
+
+function buildRooms() {
+  // 바닥
+  const floorMat = new THREE.MeshStandardMaterial({ map: woodFloor(), roughness: 0.38, metalness: 0.0, color: '#ffffff' });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+
+  // 천장
+  const ceilMat = new THREE.MeshStandardMaterial({ color: '#f4f1ec', roughness: 1, emissive: '#5a554e' });
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2), ceilMat);
+  ceil.rotation.x = Math.PI / 2;
+  ceil.position.y = ROOM_H;
+  scene.add(ceil);
+
+  // 천창 (빛나는 격자 패널)
+  const skyTex = canvasTex(512, 256, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, '#fff8ec'); grd.addColorStop(1, '#ffefd8');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#d8d0c4';
+    for (let x = 0; x <= w; x += w / 6) g.fillRect(x - 4, 0, 8, h);
+    for (let y = 0; y <= h; y += h / 3) g.fillRect(0, y - 4, w, 8);
+  });
+  for (const cx of [-6, 6]) {
+    const sk = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ map: skyTex, color: '#ffffff' }));
+    sk.rotation.x = Math.PI / 2;
+    sk.position.set(cx, ROOM_H - 0.01, 0);
+    scene.add(sk);
+    // 천창 테두리
+    const rim = new THREE.MeshStandardMaterial({ color: '#d6d0c6', roughness: 0.9 });
+    box(6.3, 0.12, 0.15, rim, cx, ROOM_H - 0.06, -1.55);
+    box(6.3, 0.12, 0.15, rim, cx, ROOM_H - 0.06, 1.55);
+    box(0.15, 0.12, 3.2, rim, cx - 3.1, ROOM_H - 0.06, 0);
+    box(0.15, 0.12, 3.2, rim, cx + 3.1, ROOM_H - 0.06, 0);
+  }
+
+  // 벽: 방마다 색이 다르다
+  for (let r = 0; r < 2; r++) {
+    const R = ROOMS[r];
+    const s = r === 0 ? -1 : 1;
+    const cx = s * HALF_X / 2;
+    const mLong = wallMaterial(R.wall, 6, 2, 11 + r);
+    const mShort = wallMaterial(R.wall, 3, 2, 21 + r);
+    wall(HALF_X, ROOM_H, 0.2, mLong, cx, ROOM_H / 2, -HALF_Z - 0.1);
+    wall(HALF_X, ROOM_H, 0.2, mLong, cx, ROOM_H / 2, HALF_Z + 0.1);
+    wall(0.2, ROOM_H, HALF_Z * 2, mShort, s * (HALF_X + 0.1), ROOM_H / 2, 0);
+    // 걸레받이
+    const base = new THREE.MeshStandardMaterial({ color: R.trim, roughness: 0.6 });
+    box(HALF_X, 0.12, 0.03, base, cx, 0.06, -HALF_Z + 0.015);
+    box(HALF_X, 0.12, 0.03, base, cx, 0.06, HALF_Z - 0.015);
+    box(0.03, 0.12, HALF_Z * 2, base, s * (HALF_X - 0.015), 0.06, 0);
+    // 칸막이 벽 (이 방 쪽 면)
+    const halfLen = HALF_Z - DOOR_HALF;
+    const mDiv = wallMaterial(R.wall, 2, 2, 31 + r);
+    for (const zs of [-1, 1]) {
+      wall(0.15, ROOM_H, halfLen, mDiv, s * 0.075, ROOM_H / 2, zs * (DOOR_HALF + halfLen / 2));
+      box(0.03, 0.12, halfLen, base, s * 0.165, 0.06, zs * (DOOR_HALF + halfLen / 2));
+    }
+    wall(0.15, ROOM_H - DOOR_H, DOOR_HALF * 2, mDiv, s * 0.075, (ROOM_H + DOOR_H) / 2, 0);
+    // 문틀
+    const trim = new THREE.MeshStandardMaterial({ color: '#3b2c21', roughness: 0.5 });
+    box(0.34, 0.1, DOOR_HALF * 2 + 0.2, trim, 0, DOOR_H + 0.05, 0);
+    box(0.34, DOOR_H, 0.1, trim, 0, DOOR_H / 2, -DOOR_HALF - 0.05);
+    box(0.34, DOOR_H, 0.1, trim, 0, DOOR_H / 2, DOOR_HALF + 0.05);
+
+    // 은은한 방 조명
+    const pl = new THREE.PointLight('#fff1dc', r === 0 ? 30 : 26, 0, 2);
+    pl.position.set(cx, ROOM_H - 0.5, 0);
+    scene.add(pl);
+
+    // 벤치
+    const seat = new THREE.MeshStandardMaterial({ color: '#7a5236', roughness: 0.45 });
+    const leg = new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: 0.3, metalness: 0.6 });
+    box(0.6, 0.08, 2.4, seat, cx, 0.46, 0);
+    box(0.62, 0.02, 2.42, leg, cx, 0.41, 0);
+    for (const lz of [-1.0, 1.0]) {
+      box(0.5, 0.4, 0.05, leg, cx, 0.2, lz);
+    }
+    colliders.push({ x0: cx - 0.3, x1: cx + 0.3, z0: -1.2, z1: 1.2 });
+
+    // 화분 두 개
+    for (const zs of [-1, 1]) {
+      plant(s * (HALF_X - 0.7), zs * (HALF_Z - 0.7), r * 10 + zs);
+    }
+  }
+
+  // 표지판 글씨
+  const title = (main, sub, color, w = 3.2) => {
+    const t = textTex(1024, 320, (g, W, H) => {
+      g.fillStyle = color; g.textAlign = 'center';
+      let fs = 120;
+      do { g.font = `700 ${fs}px ${FONT}`; fs -= 4; } while (g.measureText(main).width > W * 0.94 && fs > 40);
+      g.fillText(main, W / 2, sub ? 150 : 200);
+      g.font = `500 52px ${FONT}`; g.globalAlpha = 0.7; g.fillText(sub, W / 2, 250);
+    });
+    return new THREE.Mesh(new THREE.PlaneGeometry(w, w * 320 / 1024), new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false, depthWrite: false }));
+  };
+  const t1 = title('도트 갤러리', '1관 · 밤의 온기', '#3a2c22', 2.7);
+  t1.position.set(-HALF_X + 0.01, 2.15, 0); t1.rotation.y = Math.PI / 2; scene.add(t1);
+  const t2 = title('먼 곳의 풍경', '2관', '#e9e4da', 2.5);
+  t2.position.set(HALF_X - 0.01, 2.15, 0); t2.rotation.y = -Math.PI / 2; scene.add(t2);
+  const d1 = title('2관 · 먼 곳의 풍경  →', '', '#3a2c22', 2.4);
+  d1.position.set(-0.16, 3.55, 0); d1.rotation.y = -Math.PI / 2; scene.add(d1);
+  const d2 = title('←  1관 · 밤의 온기', '', '#e9e4da', 2.4);
+  d2.position.set(0.16, 3.55, 0); d2.rotation.y = Math.PI / 2; scene.add(d2);
+
+  scene.add(new THREE.HemisphereLight('#fff3e2', '#3a2c20', 0.55));
+}
+
+function plant(x, z, seed) {
+  const r = rand(100 + seed * 7);
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.5, 20),
+    new THREE.MeshStandardMaterial({ color: '#d9d2c6', roughness: 0.7 }));
+  pot.position.set(x, 0.25, z);
+  scene.add(pot);
+  // 산세베리아처럼 곧게 뻗은 잎
+  const greens = ['#2f5a34', '#3d6e3c', '#4f7f44', '#36633a'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, side: THREE.DoubleSide }));
+  const edge = new THREE.MeshStandardMaterial({ color: '#b9b36a', roughness: 0.6 });
+  for (let i = 0; i < 14; i++) {
+    const hgt = 0.6 + r() * 0.65;
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.055, hgt, 4, 1), i % 5 === 0 ? edge : greens[i % greens.length]);
+    leaf.scale.z = 0.28;
+    const ang = r() * Math.PI * 2, rad = r() * 0.12;
+    leaf.position.set(x + Math.cos(ang) * rad, 0.48 + hgt / 2, z + Math.sin(ang) * rad);
+    leaf.rotation.set((r() - 0.5) * 0.35, r() * Math.PI, (r() - 0.5) * 0.35);
+    scene.add(leaf);
+  }
+  const soil = new THREE.Mesh(new THREE.CircleGeometry(0.24, 20), new THREE.MeshStandardMaterial({ color: '#2a1e16', roughness: 1 }));
+  soil.rotation.x = -Math.PI / 2; soil.position.set(x, 0.47, z);
+  scene.add(soil);
+  colliders.push({ x0: x - 0.35, x1: x + 0.35, z0: z - 0.35, z1: z + 0.35 });
+}
+
+// ---------------------------------------------------------------------------
+// 작품과 액자
+// ---------------------------------------------------------------------------
+const arts = [];         // {data, tex, mesh, group, center, normal, size, room}
+const pickables = [];
+let POOL, SHADOW;
+
+function placard(idx, a) {
+  const t = textTex(512, 256, (g, W, H) => {
+    g.fillStyle = '#f6f3ee'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#9a8f82'; g.font = `600 30px ${FONT}`; g.fillText(String(idx + 1).padStart(2, '0'), 34, 62);
+    g.fillStyle = '#231c16'; g.font = `700 46px ${FONT}`; g.fillText(a.title, 34, 128);
+    g.fillStyle = '#7c7166'; g.font = `400 28px ${FONT}`;
+    g.fillText(`도트 애니메이션 · ${a.w}×${a.h}`, 34, 178);
+    g.fillText(`${a.frames}프레임 · 2026`, 34, 214);
+  });
+  return new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.15), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 }));
+}
+
+function makeArt(a, idx, slot, room) {
+  const aspect = a.w / a.h;
+  const area = 1.75;
+  const h = Math.sqrt(area / aspect);
+  const w = h * aspect;
+  const style = FRAME_STYLES[idx % FRAME_STYLES.length];
+  const matB = w > 1.4 ? 0.14 : 0.12;   // 매트(흰 여백)
+  const fw = 0.075, depth = 0.06;
+  const OW = w + matB * 2, OH = h + matB * 2;
+
+  const g = new THREE.Group();
+  const frameMat = new THREE.MeshStandardMaterial({ color: style.color, metalness: style.metal, roughness: style.rough });
+  const matMat = new THREE.MeshStandardMaterial({ color: '#f3efe7', roughness: 0.95 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(OW, OH, 0.02), matMat);
+  back.position.z = 0.02; g.add(back);
+  const bars = [
+    [OW + fw * 2, fw, 0, OH / 2 + fw / 2], [OW + fw * 2, fw, 0, -OH / 2 - fw / 2],
+    [fw, OH, -OW / 2 - fw / 2, 0], [fw, OH, OW / 2 + fw / 2, 0],
+  ];
+  for (const [bw, bh, bx, by] of bars) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, depth), frameMat);
+    m.position.set(bx, by, depth / 2);
+    g.add(m);
+  }
+  // 매트 안쪽 얇은 그림자 테두리
+  const lip = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.024, h + 0.024), new THREE.MeshBasicMaterial({ color: '#2a241e' }));
+  lip.position.z = 0.0305; g.add(lip);
+
+  // 스프라이트 시트 텍스처
+  const tex = a.tex;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = maxAniso;
+  tex.repeat.set(1 / a.cols, 1 / a.rows);
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  art.position.z = 0.032;
+  art.userData.idx = idx;
+  g.add(art);
+
+  // 벽에 지는 부드러운 그림자, 조명 빛 웅덩이
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(OW + 0.5, OH + 0.5),
+    new THREE.MeshBasicMaterial({ alphaMap: SHADOW, color: '#000000', transparent: true, opacity: room === 0 ? 0.32 : 0.5, depthWrite: false }));
+  sh.position.set(0.03, -0.07, 0.004); g.add(sh);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(OW + 1.6, OH + 2.0),
+    new THREE.MeshBasicMaterial({ map: POOL, transparent: true, opacity: room === 0 ? 0.55 : 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pool.position.set(0, 0.35, 0.002); g.add(pool);
+
+  // 명판
+  const pc = placard(idx, a);
+  pc.position.set(OW / 2 + fw + 0.32, -0.42, 0.006);
+  g.add(pc);
+
+  const n = new THREE.Vector3(...slot.n);
+  const p = new THREE.Vector3(...slot.p);
+  g.position.copy(p);
+  g.rotation.y = Math.atan2(n.x, n.z);
+  scene.add(g);
+
+  // 천장 스포트 조명 기구
+  const fixturePos = p.clone().addScaledVector(n, 1.25); fixturePos.y = ROOM_H - 0.28;
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.22, 16),
+    new THREE.MeshStandardMaterial({ color: room === 0 ? '#1d1d1d' : '#d8d8d8', metalness: 0.6, roughness: 0.35 }));
+  head.position.copy(fixturePos);
+  head.lookAt(p.x, p.y + 0.3, p.z);
+  head.rotateX(Math.PI / 2);
+  scene.add(head);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8), head.material);
+  stem.position.set(fixturePos.x, ROOM_H - 0.11, fixturePos.z);
+  scene.add(stem);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.055, 16), new THREE.MeshBasicMaterial({ color: '#fff3d6', toneMapped: false }));
+  lens.position.copy(fixturePos).addScaledVector(new THREE.Vector3(p.x, p.y + 0.3, p.z).sub(fixturePos).normalize(), 0.112);
+  lens.lookAt(p.x, p.y + 0.3, p.z);
+  scene.add(lens);
+
+  pickables.push(art);
+  const center = p.clone().addScaledVector(n, 0.032);
+  arts.push({ data: a, tex, mesh: art, group: g, center, normal: n, size: [OW + fw * 2, OH + fw * 2], room, idx });
+}
+
+function buildTracks() {
+  // 벽을 따라 달린 조명 레일
+  for (let r = 0; r < 2; r++) {
+    const s = r === 0 ? -1 : 1;
+    const mat = new THREE.MeshStandardMaterial({ color: r === 0 ? '#222222' : '#cfcfcf', metalness: 0.5, roughness: 0.4 });
+    const cx = s * HALF_X / 2;
+    box(HALF_X - 1.2, 0.04, 0.05, mat, cx, ROOM_H - 0.02, -HALF_Z + 1.25);
+    box(HALF_X - 1.2, 0.04, 0.05, mat, cx, ROOM_H - 0.02, HALF_Z - 1.25);
+    box(0.05, 0.04, HALF_Z * 2 - 2.5, mat, s * (HALF_X - 1.25), ROOM_H - 0.02, 0);
+    box(0.05, 0.04, HALF_Z * 2 - 2.5, mat, s * 1.25, ROOM_H - 0.02, 0);
+  }
+}
+
+function setFrame(a, t) {
+  const d = a.data;
+  const i = Math.floor(t * d.fps) % d.frames;
+  const c = i % d.cols, r = Math.floor(i / d.cols);
+  a.tex.offset.set(c / d.cols, 1 - (r + 1) / d.rows);
+}
+
+// ---------------------------------------------------------------------------
+// 불러오기
+// ---------------------------------------------------------------------------
+let ART_LIST = [];
+async function load() {
+  const res = await fetch('art/art.json', { cache: 'no-cache' });
+  const list = await res.json();
+  const byId = Object.fromEntries(list.map((a) => [a.id, a]));
+  ART_LIST = ROOMS.flatMap((R) => R.ids.map((id) => byId[id]).filter(Boolean));
+
+  const manager = new THREE.LoadingManager();
+  manager.onProgress = (_u, done, total) => { $('bar').style.width = `${(done / total) * 100}%`; };
+  const loader = new THREE.TextureLoader(manager);
+  await Promise.all(ART_LIST.map((a) => new Promise((ok, fail) => {
+    loader.load(`art/${a.id}_sheet.png`, (t) => { a.tex = t; ok(); }, undefined, fail);
+  })));
+
+  POOL = poolTex();
+  SHADOW = shadowTex();
+  buildRooms();
+  buildTracks();
+  let k = 0;
+  for (let r = 0; r < 2; r++) {
+    const slots = slotsFor(r);
+    ROOMS[r].ids.forEach((id, j) => {
+      const a = byId[id];
+      if (a) makeArt(a, k++, slots[j], r);
+    });
+  }
+  buildList();
+  // 셰이더를 미리 컴파일해 첫 움직임이 끊기지 않게
+  renderer.compile(scene, camera);
+  $('enter').textContent = '입장하기';
+  $('enter').classList.add('ready');
+}
+
+// ---------------------------------------------------------------------------
+// 조작
+// ---------------------------------------------------------------------------
+const state = {
+  pos: new THREE.Vector3(-2.4, EYE, 0),
+  yaw: Math.PI / 2, pitch: 0.02,
+  keys: new Set(), stick: { x: 0, y: 0 },
+  walk: 0, mode: 'walk', focus: -1, tween: null, shift: 0, shiftTarget: 0,
+};
+
+addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'escape') { closeInfo(); closeList(); return; }
+  if (state.mode === 'focus') {
+    if (k === 'arrowright') { e.preventDefault(); return step(1); }
+    if (k === 'arrowleft') { e.preventDefault(); return step(-1); }
+  }
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'q', 'e'].includes(k)) {
+    if (k.startsWith('arrow')) e.preventDefault();
+    state.keys.add(k);
+    if (state.mode === 'focus' && k !== 'shift') closeInfo();
+  }
+});
+addEventListener('keyup', (e) => state.keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => state.keys.clear());
+
+// 화면 끌기(둘러보기)와 탭(작품 선택)
+let look = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (look) return;
+  look = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0 };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!look || e.pointerId !== look.id) return;
+  const dx = e.clientX - look.x, dy = e.clientY - look.y;
+  look.x = e.clientX; look.y = e.clientY;
+  look.moved = Math.max(look.moved, Math.hypot(e.clientX - look.x0, e.clientY - look.y0));
+  if (look.moved < 6) return;
+  if (state.mode === 'focus') closeInfo();
+  if (state.tween) return;
+  const k = e.pointerType === 'touch' ? 0.0062 : 0.0042;
+  state.yaw += dx * k;
+  state.pitch = THREE.MathUtils.clamp(state.pitch + dy * k, -1.1, 1.1);
+});
+const endLook = (e) => {
+  if (!look || e.pointerId !== look.id) return;
+  const tap = look.moved < 8 && performance.now() - look.t0 < 400;
+  look = null;
+  if (tap && e.type === 'pointerup') pickAt(e.clientX, e.clientY);
+};
+canvas.addEventListener('pointerup', endLook);
+canvas.addEventListener('pointercancel', endLook);
+
+// 조이스틱
+const stickEl = $('stick'), knob = stickEl.querySelector('i');
+let stickId = null;
+function stickMove(e) {
+  const r = stickEl.getBoundingClientRect();
+  let x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+  const max = r.width * 0.36, len = Math.hypot(x, y);
+  if (len > max) { x *= max / len; y *= max / len; }
+  knob.style.transform = `translate(${x}px, ${y}px)`;
+  state.stick.x = x / max; state.stick.y = y / max;
+}
+stickEl.addEventListener('pointerdown', (e) => {
+  stickId = e.pointerId; stickEl.setPointerCapture(e.pointerId);
+  if (state.mode === 'focus') closeInfo();
+  stickMove(e); e.preventDefault();
+});
+stickEl.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) stickMove(e); });
+const stickEnd = (e) => {
+  if (e.pointerId !== stickId) return;
+  stickId = null; state.stick.x = state.stick.y = 0; knob.style.transform = '';
+};
+stickEl.addEventListener('pointerup', stickEnd);
+stickEl.addEventListener('pointercancel', stickEnd);
+
+// 작품 고르기
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+function hitAt(cx, cy, maxDist = 30) {
+  ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  ray.far = maxDist;
+  const hit = ray.intersectObjects([...pickables, ...occluders], false)[0];
+  if (!hit || hit.object.userData.idx === undefined) return -1;
+  return hit.object.userData.idx;
+}
+function pickAt(x, y) {
+  const i = hitAt(x, y);
+  if (i >= 0) focusArt(i);
+}
+
+
+// ---------------------------------------------------------------------------
+// 작품 감상 모드
+// ---------------------------------------------------------------------------
+const info = $('info');
+
+function focusArt(i) {
+  const a = arts[i];
+  state.mode = 'focus'; state.focus = i;
+  showInfo(a);
+  const vh = innerHeight;
+  const ph = Math.min(info.offsetHeight + 24, vh * 0.6);   // 아래 정보 패널
+  const top = 56;                                          // 위쪽 버튼
+  const avail = Math.max(0.25, (vh - ph - top) / vh);
+  const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const [ow, oh] = a.size;
+  let D = Math.max(oh / (0.88 * avail * 2 * tanH), ow / (0.88 * 2 * tanH * camera.aspect));
+  D = THREE.MathUtils.clamp(D, 1.1, 4.8);
+  const to = a.center.clone().addScaledVector(a.normal, D);
+  to.y = a.center.y;
+  // 시선은 그림 정면 그대로 두고, 화면의 중심만 위로 옮겨 패널에 가리지 않게 한다
+  state.shiftTarget = (ph - top) / 2;
+  const dir = a.center.clone().sub(to);
+  startTween(to, Math.atan2(-dir.x, -dir.z), 0, 0.9);
+}
+
+function startTween(to, yaw, pitch, dur) {
+  let dy = yaw - state.yaw;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  state.tween = { from: state.pos.clone(), to, y0: state.yaw, y1: state.yaw + dy, p0: state.pitch, p1: pitch, t: 0, dur };
+}
+
+function showInfo(a) {
+  const d = a.data;
+  $('infoNo').textContent = `${String(a.idx + 1).padStart(2, '0')} / ${arts.length} · ${ROOMS[a.room].name}`;
+  $('infoTitle').textContent = d.title;
+  $('infoDesc').textContent = d.desc;
+  $('infoMeta').textContent = `도트 ${d.w}×${d.h} · ${d.frames}프레임 · 내려받기 GIF ${d.gifW}×${d.gifH}`;
+  const dl = $('dlBtn');
+  dl.href = `art/${d.id}.gif`;
+  dl.setAttribute('download', `dot-gallery-${d.id}.gif`);
+  info.classList.add('on');
+  document.body.classList.add('focus');
+  $('hint').classList.remove('on');
+}
+function closeInfo() {
+  if (state.mode !== 'focus') return;
+  state.mode = 'walk'; state.focus = -1; state.shiftTarget = 0;
+  info.classList.remove('on');
+  document.body.classList.remove('focus');
+}
+function step(dir) {
+  if (state.focus < 0) return;
+  focusArt((state.focus + dir + arts.length) % arts.length);
+}
+$('prevBtn').addEventListener('click', () => step(-1));
+$('nextBtn').addEventListener('click', () => step(1));
+$('closeBtn').addEventListener('click', closeInfo);
+
+// ---------------------------------------------------------------------------
+// 작품 목록
+// ---------------------------------------------------------------------------
+const thumbs = [];
+function buildList() {
+  const grid = $('grid');
+  ART_LIST.forEach((a, i) => {
+    const b = document.createElement('button');
+    b.className = 'item';
+    const th = document.createElement('div');
+    th.className = 'thumb';
+    th.style.aspectRatio = `${a.w} / ${a.h}`;
+    if (a.w >= a.h) th.style.width = '100%'; else th.style.height = '100%';
+    const tb = document.createElement('div');
+    tb.className = 'tbox';
+    tb.append(th);
+    th.style.backgroundImage = `url(art/${a.id}_sheet.png)`;
+    th.style.backgroundSize = `${a.cols * 100}% ${a.rows * 100}%`;
+    const name = document.createElement('span');
+    name.textContent = `${String(i + 1).padStart(2, '0')}  ${a.title}`;
+    const sm = document.createElement('small');
+    sm.textContent = i < 10 ? ROOMS[0].name : ROOMS[1].name;
+    b.append(tb, name, sm);
+    b.addEventListener('click', () => { closeList(); jumpTo(i); });
+    grid.append(b);
+    thumbs.push({ el: th, a });
+  });
+}
+let listTimer = 0;
+function openList() {
+  $('list').classList.add('on');
+  const t0 = performance.now();
+  const tick = () => {
+    const t = (performance.now() - t0) / 1000;
+    for (const { el, a } of thumbs) {
+      const i = Math.floor(t * a.fps) % a.frames;
+      const c = i % a.cols, r = Math.floor(i / a.cols);
+      el.style.backgroundPosition = `${a.cols > 1 ? (c / (a.cols - 1)) * 100 : 0}% ${a.rows > 1 ? (r / (a.rows - 1)) * 100 : 0}%`;
+    }
+  };
+  tick();
+  listTimer = setInterval(tick, 90);
+}
+function closeList() { $('list').classList.remove('on'); clearInterval(listTimer); }
+$('listBtn').addEventListener('click', openList);
+$('listClose').addEventListener('click', closeList);
+$('helpBtn').addEventListener('click', () => {
+  const intro = $('intro');
+  $('enter').textContent = '계속 보기';
+  intro.classList.remove('hide');
+});
+
+function jumpTo(i) {
+  // 다른 방이면 그 작품 앞쪽으로 바로 옮긴 뒤 다가간다
+  const a = arts[i];
+  const near = a.center.clone().addScaledVector(a.normal, 3.2);
+  near.y = EYE;
+  if (Math.sign(state.pos.x) !== Math.sign(a.center.x)) state.pos.copy(near);
+  focusArt(i);
+}
+
+// ---------------------------------------------------------------------------
+// 이동과 충돌
+// ---------------------------------------------------------------------------
+const R_BODY = 0.38;
+function blocked(x, z) {
+  if (x < -HALF_X + R_BODY || x > HALF_X - R_BODY || z < -HALF_Z + R_BODY || z > HALF_Z - R_BODY) return true;
+  if (Math.abs(x) < 0.15 + R_BODY && Math.abs(z) > DOOR_HALF - R_BODY) return true;
+  for (const c of colliders) {
+    if (x > c.x0 - R_BODY && x < c.x1 + R_BODY && z > c.z0 - R_BODY && z < c.z1 + R_BODY) return true;
+  }
+  return false;
+}
+
+function update(dt) {
+  if (state.tween) {
+    const tw = state.tween;
+    tw.t = Math.min(1, tw.t + dt / tw.dur);
+    const k = tw.t < 0.5 ? 4 * tw.t ** 3 : 1 - (-2 * tw.t + 2) ** 3 / 2;
+    state.pos.lerpVectors(tw.from, tw.to, k);
+    state.yaw = tw.y0 + (tw.y1 - tw.y0) * k;
+    state.pitch = tw.p0 + (tw.p1 - tw.p0) * k;
+    if (tw.t >= 1) state.tween = null;
+  } else {
+    const K = state.keys;
+    let f = (K.has('w') || K.has('arrowup') ? 1 : 0) - (K.has('s') || K.has('arrowdown') ? 1 : 0) - state.stick.y;
+    let sx = (K.has('d') ? 1 : 0) - (K.has('a') ? 1 : 0) + state.stick.x;
+    if (state.mode === 'walk') {
+      state.yaw += ((K.has('arrowleft') || K.has('q') ? 1 : 0) - (K.has('arrowright') || K.has('e') ? 1 : 0)) * 1.9 * dt;
+    }
+    const len = Math.hypot(f, sx);
+    if (len > 1) { f /= len; sx /= len; }
+    const speed = (K.has('shift') ? 3.6 : 2.1) * dt;
+    const fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw);
+    const rx = Math.cos(state.yaw), rz = -Math.sin(state.yaw);
+    const mx = (fx * f + rx * sx) * speed, mz = (fz * f + rz * sx) * speed;
+    if (mx || mz) {
+      if (!blocked(state.pos.x + mx, state.pos.z)) state.pos.x += mx;
+      if (!blocked(state.pos.x, state.pos.z + mz)) state.pos.z += mz;
+      state.walk += Math.hypot(mx, mz) * 5.5;
+      // 걸으면서 자연스럽게 눈높이로 돌아온다
+      state.pos.y += (EYE - state.pos.y) * Math.min(1, dt * 4);
+      state.pitch += (0 - state.pitch) * Math.min(1, dt * 0.8);
+    }
+  }
+  state.shift += (state.shiftTarget - state.shift) * Math.min(1, dt * 5);
+  if (Math.abs(state.shift) > 0.5) camera.setViewOffset(innerWidth, innerHeight, 0, state.shift, innerWidth, innerHeight);
+  else if (camera.view && camera.view.enabled) camera.clearViewOffset();
+  camera.position.copy(state.pos);
+  if (state.mode === 'walk' && !state.tween) camera.position.y += Math.sin(state.walk) * 0.018;
+  camera.rotation.set(-state.pitch, state.yaw, 0, 'YXZ');
+}
+
+// ---------------------------------------------------------------------------
+// 화면 가운데 작품 안내
+// ---------------------------------------------------------------------------
+const hint = $('hint'), reticle = $('reticle');
+let lastHint = -2, hintTimer = 0;
+function updateHint(dt) {
+  hintTimer += dt;
+  if (hintTimer < 0.12) return;
+  hintTimer = 0;
+  let i = -1;
+  if (state.mode === 'walk' && !state.tween) i = hitAt(innerWidth / 2, innerHeight / 2, 6.5);
+  reticle.classList.toggle('on', i >= 0);
+  if (i !== lastHint) {
+    lastHint = i;
+    if (i >= 0) hint.textContent = `${isTouch ? '탭' : '클릭'}해서 감상 · ${arts[i].data.title}`;
+    hint.classList.toggle('on', i >= 0);
+  }
+  const rn = state.pos.x < 0 ? ROOMS[0].name : ROOMS[1].name;
+  if ($('roomName').textContent !== rn) $('roomName').textContent = rn;
+}
+
+// ---------------------------------------------------------------------------
+// 시작
+// ---------------------------------------------------------------------------
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+$('enter').addEventListener('click', () => {
+  $('intro').classList.add('hide');
+  canvas.focus();
+});
+
+let elapsed = 0, last = performance.now();
+function loop() {
+  const now = performance.now();
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  elapsed += dt;
+  update(dt);
+  for (const a of arts) setFrame(a, elapsed);
+  updateHint(dt);
+  renderer.render(scene, camera);
+}
+
+// 시험용: ?still=초 를 주면 시계를 고정하고 한 장만 그린다
+window.__gallery = { state, arts, focusArt, tick: (dt) => update(dt), render: (t) => { elapsed = t; update(0); for (const a of arts) setFrame(a, t); renderer.render(scene, camera); } };
+
+load().then(() => {
+  update(0);
+  if (!new URLSearchParams(location.search).has('still')) renderer.setAnimationLoop(loop);
+  else window.__gallery.render(0);
+}).catch((err) => {
+  $('enter').textContent = '불러오기 실패. 새로고침해 주세요';
+  console.error(err);
+});

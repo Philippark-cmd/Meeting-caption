@@ -6,46 +6,68 @@ import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 // ---------------------------------------------------------------------------
 const EYE = 1.6;
 const ROOM_H = 4.2;
-const ROOM_W = 12, HALF_Z = 6;          // 전시실 하나: 가로 12m, 세로 12m. 전시실은 x축으로 이어진다
-const X0 = -12;                         // 1관의 서쪽 벽
-const DOOR_HALF = 1.4, DOOR_H = 3.0;    // 가운데 칸막이 문
+const S = 6;                            // 방 하나는 12m × 12m (중심에서 벽까지 6m)
+const DOOR_HALF = 1.4, DOOR_H = 3.0;    // 문 (벽에 뚫린 구멍)
+const TRIM = 0.08;                      // 문틀 두께. 실제로 지나갈 수 있는 폭은 DOOR_HALF - TRIM
 const ART_CY = 1.68;                    // 작품 중심 높이
 
+// 가운데 로비에서 동서남북으로 1~4관, 5관은 4관 뒤에 붙는다.
+// out: 로비(또는 앞 방)에서 이 방으로 들어가는 방향. back: 뒤쪽 벽에도 문이 있으면 true
+const LOBBY = { name: '로비', wall: '#ece6db', trim: '#3b2c21', dark: false, cx: 0, cz: 0 };
 const ROOMS = [
-  { name: '1관 · 밤의 온기', wall: '#ebe5da', trim: '#3b2c21', dark: false,
+  { name: '1관 · 밤의 온기', wall: '#ebe5da', trim: '#3b2c21', dark: false, cx: 0, cz: -12, out: [0, -1],
     ids: ['lighthouse', 'alley', 'campfire', 'cat_window', 'snow_cabin', 'candle', 'rainy_coffee', 'fireflies', 'lanterns', 'night_train'] },
-  { name: '2관 · 먼 곳의 풍경', wall: '#2b3442', trim: '#1a1f27', dark: true,
+  { name: '2관 · 먼 곳의 풍경', wall: '#2b3442', trim: '#1a1f27', dark: true, cx: 12, cz: 0, out: [1, 0],
     ids: ['space_whale', 'cherry', 'goldfish', 'aurora', 'sunset_sea', 'galaxy', 'retro_grid', 'jellyfish', 'windmill', 'tiny_planet'] },
-  { name: '3관 · 네온과 노을', wall: '#2a2433', trim: '#16121c', dark: true,
+  { name: '3관 · 네온과 노을', wall: '#2a2433', trim: '#16121c', dark: true, cx: 0, cz: 12, out: [0, 1],
     ids: ['x_neon_city', 'x_cp_street', 'x_warped_city', 'x_skyline_night', 'x_cp_night_city', 'x_monorail', 'x_skyline_sunset', 'x_cp_sunset_city', 'x_cp_sea', 'x_mountain_dusk'] },
-  { name: '4관 · 그 시절 일본의 거리', wall: '#e6dcc8', trim: '#4a3626', dark: false,
+  { name: '4관 · 그 시절 일본의 거리', wall: '#e6dcc8', trim: '#4a3626', dark: false, cx: -12, cz: 0, out: [-1, 0], back: true,
     ids: ['y_crossing', 'y_seaside_train', 'y_rooftop', 'y_tatami_room', 'x_sakura_city', 'y_vending', 'y_konbini', 'y_yatai', 'y_city_pop_drive', 'x_rainy_window'] },
-  { name: '5관 · 환상의 풍경', wall: '#26302d', trim: '#141a18', dark: true,
+  { name: '5관 · 환상의 풍경', wall: '#26302d', trim: '#141a18', dark: true, cx: -24, cz: 0, out: [-1, 0],
     ids: ['z_moss_forest', 'z_sea_stacks', 'z_cliff_temple', 'z_night_falls', 'z_snow_forest', 'z_crystal_cave',
       'z_dark_mountain', 'z_cave_sea', 'z_desert_gate', 'z_night_ruins', 'z_violet_castle', 'z_hill_ruins'] },
 ];
-const X1 = X0 + ROOM_W * ROOMS.length;  // 마지막 전시실의 동쪽 벽
-const roomAt = (x) => THREE.MathUtils.clamp(Math.floor((x - X0) / ROOM_W), 0, ROOMS.length - 1);
+const SPACES = [LOBBY, ...ROOMS];
+// 문: 두 공간 사이 경계의 가운데. o는 a 공간에서 b 공간 쪽을 향하는 방향
+const DOORS = [];
+for (const R of ROOMS) {
+  const [ox, oz] = R.out;
+  const from = R === ROOMS[4] ? ROOMS[3] : LOBBY;
+  DOORS.push({ a: from, b: R, x: R.cx - ox * S, z: R.cz - oz * S, o: R.out });
+}
+const sideKey = (o) => `${o[0]},${o[1]}`;
+function doorSides(sp) {
+  const set = new Set();
+  for (const d of DOORS) {
+    if (d.a === sp) set.add(sideKey(d.o));
+    if (d.b === sp) set.add(sideKey([-d.o[0], -d.o[1]]));
+  }
+  return set;
+}
+// 이 자리가 어느 전시실인지 (로비는 -1)
+function roomAt(x, z) {
+  for (let r = 0; r < ROOMS.length; r++) {
+    if (Math.abs(x - ROOMS[r].cx) <= S && Math.abs(z - ROOMS[r].cz) <= S) return r;
+  }
+  return -1;
+}
+const spaceOf = (r) => (r < 0 ? LOBBY : ROOMS[r]);
 
-// 벽면 자리 (관람 순서). n: 작품이 바라보는 방향
+// 벽면 자리 (관람 순서: 들어가서 왼쪽부터 한 바퀴). n: 작품이 바라보는 방향
 function slotsFor(room) {
-  const a = X0 + room * ROOM_W, b = a + ROOM_W;
-  const first = room === 0, last = room === ROOMS.length - 1;
+  const R = ROOMS[room];
+  const u = R.out, L = [u[1], -u[0]];          // u: 안쪽(뒤쪽 벽) 방향, L: 들어가며 본 왼쪽
+  const at = (du, dl) => [R.cx + u[0] * du + L[0] * dl, ART_CY, R.cz + u[1] * du + L[1] * dl];
+  const many = R.ids.length > 10;
+  const sideT = [-3.6, 0, 3.6];
+  const backS = R.back ? [3.7, -3.7] : many ? [4.05, 1.35, -1.35, -4.05] : [3.3, -3.3];
+  const inset = 0.15;                          // 문이 있는 벽은 두께 절반만큼 안쪽
   const list = [];
-  // 작품이 10점을 넘으면 긴 벽에 4점씩 건다
-  const xs = ROOMS[room].ids.length > 10 ? [a + 2.25, a + 4.75, a + 7.25, a + 9.75] : [a + 3, a + 6, a + 9];
-  for (const x of xs) list.push({ p: [x, ART_CY, -HALF_Z], n: [0, 0, 1] });            // 북쪽 벽
-  if (last) {                                                                           // 동쪽: 바깥 벽 또는 칸막이
-    list.push({ p: [b, ART_CY, -2.6], n: [-1, 0, 0] }, { p: [b, ART_CY, 2.6], n: [-1, 0, 0] });
-  } else {
-    list.push({ p: [b - 0.15, ART_CY, -3.7], n: [-1, 0, 0] }, { p: [b - 0.15, ART_CY, 3.7], n: [-1, 0, 0] });
-  }
-  for (const x of [...xs].reverse()) list.push({ p: [x, ART_CY, HALF_Z], n: [0, 0, -1] }); // 남쪽 벽
-  if (first) {
-    list.push({ p: [a, ART_CY, 2.6], n: [1, 0, 0] }, { p: [a, ART_CY, -2.6], n: [1, 0, 0] });
-  } else {
-    list.push({ p: [a + 0.15, ART_CY, 3.7], n: [1, 0, 0] }, { p: [a + 0.15, ART_CY, -3.7], n: [1, 0, 0] });
-  }
+  list.push({ p: at(-S + inset, 3.7), n: [u[0], 0, u[1]] });                         // 입구 벽 왼쪽
+  for (const t of sideT) list.push({ p: at(t, S), n: [-L[0], 0, -L[1]] });          // 왼쪽 벽
+  for (const s of backS) list.push({ p: at(S - (R.back ? inset : 0), s), n: [-u[0], 0, -u[1]] }); // 뒤쪽 벽
+  for (const t of [...sideT].reverse()) list.push({ p: at(t, -S), n: [L[0], 0, L[1]] }); // 오른쪽 벽
+  list.push({ p: at(-S + inset, -3.7), n: [u[0], 0, u[1]] });                        // 입구 벽 오른쪽
   return list;
 }
 
@@ -84,7 +106,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.32;
 
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 60);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 70);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
 // ---------------------------------------------------------------------------
@@ -184,7 +206,7 @@ const FONT = '-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Goth
 // ---------------------------------------------------------------------------
 // 방 만들기
 // ---------------------------------------------------------------------------
-const colliders = [];   // 벤치 등 {x0,x1,z0,z1}
+const colliders = [];   // 화분 등 {x0,x1,z0,z1}
 const occluders = [];   // 작품 고를 때 시선을 가리는 벽
 
 function box(w, h, d, mat, x, y, z) {
@@ -208,23 +230,9 @@ function wallMaterial(color, rx, ry, seed) {
 }
 
 function buildRooms() {
-  // 바닥
   const floorMat = new THREE.MeshStandardMaterial({ map: woodFloor(), roughness: 0.38, metalness: 0.0, color: '#ffffff' });
-  floorMat.map.repeat.set(3 * ROOMS.length, 3);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, HALF_Z * 2), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.x = (X0 + X1) / 2;
-  scene.add(floor);
-
-  // 천장
+  floorMat.map.repeat.set(3, 3);
   const ceilMat = new THREE.MeshStandardMaterial({ color: '#f4f1ec', roughness: 1, emissive: '#5a554e' });
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, HALF_Z * 2), ceilMat);
-  ceil.rotation.x = Math.PI / 2;
-  ceil.position.x = (X0 + X1) / 2;
-  ceil.position.y = ROOM_H;
-  scene.add(ceil);
-
-  // 천창 (빛나는 격자 패널)
   const skyTex = canvasTex(512, 256, (g, w, h) => {
     const grd = g.createLinearGradient(0, 0, 0, h);
     grd.addColorStop(0, '#fff8ec'); grd.addColorStop(1, '#ffefd8');
@@ -233,77 +241,67 @@ function buildRooms() {
     for (let x = 0; x <= w; x += w / 6) g.fillRect(x - 4, 0, 8, h);
     for (let y = 0; y <= h; y += h / 3) g.fillRect(0, y - 4, w, 8);
   });
-  for (let r = 0; r < ROOMS.length; r++) {
-    const cx = X0 + r * ROOM_W + ROOM_W / 2;
-    const sk = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ map: skyTex, color: '#ffffff' }));
-    sk.rotation.x = Math.PI / 2;
-    sk.position.set(cx, ROOM_H - 0.01, 0);
-    scene.add(sk);
-    // 천창 테두리
-    const rim = new THREE.MeshStandardMaterial({ color: '#d6d0c6', roughness: 0.9 });
-    box(6.3, 0.12, 0.15, rim, cx, ROOM_H - 0.06, -1.55);
-    box(6.3, 0.12, 0.15, rim, cx, ROOM_H - 0.06, 1.55);
-    box(0.15, 0.12, 3.2, rim, cx - 3.1, ROOM_H - 0.06, 0);
-    box(0.15, 0.12, 3.2, rim, cx + 3.1, ROOM_H - 0.06, 0);
-  }
+  const rim = new THREE.MeshStandardMaterial({ color: '#d6d0c6', roughness: 0.9 });
+  const doorTrim = new THREE.MeshStandardMaterial({ color: '#3b2c21', roughness: 0.5 });
+  const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
-  // 벽: 방마다 색이 다르다
-  for (let r = 0; r < ROOMS.length; r++) {
-    const R = ROOMS[r];
-    const a = X0 + r * ROOM_W, b = a + ROOM_W, cx = a + ROOM_W / 2;
-    const first = r === 0, last = r === ROOMS.length - 1;
-    const mLong = wallMaterial(R.wall, 6, 2, 11 + r);
-    const mShort = wallMaterial(R.wall, 3, 2, 21 + r);
-    const base = new THREE.MeshStandardMaterial({ color: R.trim, roughness: 0.6 });
-    wall(ROOM_W, ROOM_H, 0.2, mLong, cx, ROOM_H / 2, -HALF_Z - 0.1);
-    wall(ROOM_W, ROOM_H, 0.2, mLong, cx, ROOM_H / 2, HALF_Z + 0.1);
-    box(ROOM_W, 0.12, 0.03, base, cx, 0.06, -HALF_Z + 0.015);
-    box(ROOM_W, 0.12, 0.03, base, cx, 0.06, HALF_Z - 0.015);
-    if (first) {
-      wall(0.2, ROOM_H, HALF_Z * 2, mShort, a - 0.1, ROOM_H / 2, 0);
-      box(0.03, 0.12, HALF_Z * 2, base, a + 0.015, 0.06, 0);
-    }
-    if (last) {
-      wall(0.2, ROOM_H, HALF_Z * 2, mShort, b + 0.1, ROOM_H / 2, 0);
-      box(0.03, 0.12, HALF_Z * 2, base, b - 0.015, 0.06, 0);
-    }
-    // 칸막이 벽 (이 방 쪽 면). 문 양옆 두 장과 문 위 한 장
-    const halfLen = HALF_Z - DOOR_HALF;
-    const mDiv = wallMaterial(R.wall, 2, 2, 31 + r);
-    const sides = [];
-    if (!first) sides.push(1);
-    if (!last) sides.push(-1);
-    for (const sd of sides) {
-      const wx = sd === 1 ? a + 0.075 : b - 0.075;
-      for (const zs of [-1, 1]) {
-        wall(0.15, ROOM_H, halfLen, mDiv, wx, ROOM_H / 2, zs * (DOOR_HALF + halfLen / 2));
-        box(0.03, 0.12, halfLen, base, wx + sd * 0.09, 0.06, zs * (DOOR_HALF + halfLen / 2));
+  SPACES.forEach((sp, k) => {
+    const { cx, cz } = sp;
+    // 바닥, 천장, 천창
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(S * 2, S * 2), floorMat);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); scene.add(floor);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S * 2, S * 2), ceilMat);
+    ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, ROOM_H, cz); scene.add(ceil);
+    const sk = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ map: skyTex, color: '#ffffff' }));
+    sk.rotation.x = Math.PI / 2; sk.position.set(cx, ROOM_H - 0.01, cz); scene.add(sk);
+    box(6.3, 0.12, 0.15, rim, cx, ROOM_H - 0.06, cz - 1.55);
+    box(6.3, 0.12, 0.15, rim, cx, ROOM_H - 0.06, cz + 1.55);
+    box(0.15, 0.12, 3.2, rim, cx - 3.1, ROOM_H - 0.06, cz);
+    box(0.15, 0.12, 3.2, rim, cx + 3.1, ROOM_H - 0.06, cz);
+
+    // 벽 네 면. 문이 있는 면은 두께 절반(0.15)만 이 방 쪽에 세우고, 옆 방이 나머지 절반을 세운다
+    const doors = doorSides(sp);
+    const base = new THREE.MeshStandardMaterial({ color: sp.trim, roughness: 0.6 });
+    for (const o of SIDES) {
+      const along = o[0] === 0;                      // 벽이 x축을 따라 놓이는지
+      const place = (len, hgt, thick, mat, off, t, y) => {
+        // off: 중심에서 벽 쪽으로 간 거리, t: 벽을 따라간 거리
+        const x = cx + o[0] * off + (along ? t : 0);
+        const z = cz + o[1] * off + (along ? 0 : t);
+        return along ? box(len, hgt, thick, mat, x, y, z) : box(thick, hgt, len, mat, x, y, z);
+      };
+      if (doors.has(sideKey(o))) {
+        const half = S - DOOR_HALF;
+        const m = wallMaterial(sp.wall, 2.3, 2, 31 + k * 4 + SIDES.indexOf(o));
+        for (const ts of [-1, 1]) {
+          const t = ts * (DOOR_HALF + half / 2);
+          occluders.push(place(half, ROOM_H, 0.15, m, S - 0.075, t, ROOM_H / 2));
+          place(half, 0.12, 0.03, base, S - 0.165, t, 0.06);
+        }
+        occluders.push(place(DOOR_HALF * 2, ROOM_H - DOOR_H, 0.15, m, S - 0.075, 0, (ROOM_H + DOOR_H) / 2));
+      } else {
+        const m = wallMaterial(sp.wall, 6, 2, 11 + k * 4 + SIDES.indexOf(o));
+        occluders.push(place(S * 2 + 0.4, ROOM_H, 0.2, m, S + 0.1, 0, ROOM_H / 2));
+        place(S * 2, 0.12, 0.03, base, S - 0.015, 0, 0.06);
       }
-      wall(0.15, ROOM_H - DOOR_H, DOOR_HALF * 2, mDiv, wx, (ROOM_H + DOOR_H) / 2, 0);
-    }
-    if (!last) {
-      const trim = new THREE.MeshStandardMaterial({ color: '#3b2c21', roughness: 0.5 });
-      box(0.34, 0.1, DOOR_HALF * 2 + 0.2, trim, b, DOOR_H + 0.05, 0);
-      box(0.34, DOOR_H, 0.1, trim, b, DOOR_H / 2, -DOOR_HALF - 0.05);
-      box(0.34, DOOR_H, 0.1, trim, b, DOOR_H / 2, DOOR_HALF + 0.05);
     }
 
     // 은은한 방 조명
-    const pl = new THREE.PointLight('#fff1dc', R.dark ? 26 : 30, 0, 2);
-    pl.position.set(cx, ROOM_H - 0.5, 0);
+    const pl = new THREE.PointLight('#fff1dc', sp.dark ? 26 : 30, 0, 2);
+    pl.position.set(cx, ROOM_H - 0.5, cz);
     scene.add(pl);
+  });
 
-    // 벤치
-    const seat = new THREE.MeshStandardMaterial({ color: '#7a5236', roughness: 0.45 });
-    const leg = new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: 0.3, metalness: 0.6 });
-    box(0.6, 0.08, 2.4, seat, cx, 0.46, 0);
-    box(0.62, 0.02, 2.42, leg, cx, 0.41, 0);
-    for (const lz of [-1.0, 1.0]) box(0.5, 0.4, 0.05, leg, cx, 0.2, lz);
-    colliders.push({ x0: cx - 0.3, x1: cx + 0.3, z0: -1.2, z1: 1.2 });
-
-    // 화분: 바깥 벽 쪽 모서리에만
-    const px = first ? a + 0.7 : last ? b - 0.7 : null;
-    if (px !== null) for (const zs of [-1, 1]) plant(px, zs * (HALF_Z - 0.7), r * 10 + zs);
+  // 문틀: 벽 구멍보다 조금 안쪽, 조금 두껍게 둘러 벽 면과 겹치지 않게 한다 (겹치면 깜빡이며 깨져 보임)
+  const DEPTH = 0.3 + 0.08;
+  for (const d of DOORS) {
+    const along = d.o[0] === 0;      // 문이 놓인 경계가 x축을 따라가는지 (남북 방향 문)
+    const put = (len, hgt, t, y) => {
+      const x = d.x + (along ? t : 0), z = d.z + (along ? 0 : t);
+      return along ? box(len, hgt, DEPTH, doorTrim, x, y, z) : box(DEPTH, hgt, len, doorTrim, x, y, z);
+    };
+    for (const ts of [-1, 1]) put(TRIM + 0.02, DOOR_H - TRIM, ts * (DOOR_HALF - TRIM / 2 + 0.01), (DOOR_H - TRIM) / 2);
+    put(DOOR_HALF * 2 + 0.04, TRIM + 0.04, 0, DOOR_H - TRIM / 2 + 0.02);
   }
 
   // 표지판 글씨
@@ -315,24 +313,69 @@ function buildRooms() {
       g.fillText(main, W / 2, sub ? 150 : 200);
       g.font = `500 52px ${FONT}`; g.globalAlpha = 0.7; g.fillText(sub, W / 2, 250);
     });
-    return new THREE.Mesh(new THREE.PlaneGeometry(w, w * 320 / 1024), new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false, depthWrite: false }));
+    return new THREE.Mesh(new THREE.PlaneGeometry(w, w * 320 / 1024), decal({ map: t, transparent: true, toneMapped: false }));
   };
-  const ink = (r) => (ROOMS[r].dark ? '#e9e4da' : '#3a2c22');
-  const t1 = title('도트 갤러리', ROOMS[0].name, ink(0), 2.7);
-  t1.position.set(X0 + 0.01, 2.15, 0); t1.rotation.y = Math.PI / 2; scene.add(t1);
-  const lastR = ROOMS.length - 1;
-  const [ln, ls] = ROOMS[lastR].name.split(' · ');
-  const t2 = title(ls, ln, ink(lastR), 2.5);
-  t2.position.set(X1 - 0.01, 2.15, 0); t2.rotation.y = -Math.PI / 2; scene.add(t2);
-  for (let r = 0; r < lastR; r++) {
-    const bx = X0 + (r + 1) * ROOM_W;
-    const fwd = title(`${ROOMS[r + 1].name}  →`, '', ink(r), 2.4);
-    fwd.position.set(bx - 0.16, 3.55, 0); fwd.rotation.y = -Math.PI / 2; scene.add(fwd);
-    const back = title(`←  ${ROOMS[r].name}`, '', ink(r + 1), 2.4);
-    back.position.set(bx + 0.16, 3.55, 0); back.rotation.y = Math.PI / 2; scene.add(back);
+  const ink = (sp) => (sp.dark ? '#e9e4da' : '#3a2c22');
+  const hang = (mesh, x, y, z, nx, nz) => {
+    mesh.position.set(x, y, z); mesh.rotation.y = Math.atan2(nx, nz); scene.add(mesh);
+  };
+  // 문 위: 양쪽에서 건너편 공간 이름을 보여 준다
+  for (const d of DOORS) {
+    const [ox, oz] = d.o;
+    hang(title(d.b.name, '', ink(d.a), 2.4), d.x - ox * 0.2, 3.55, d.z - oz * 0.2, -ox, -oz);
+    hang(title(d.a.name, '', ink(d.b), 2.4), d.x + ox * 0.2, 3.55, d.z + oz * 0.2, ox, oz);
   }
+  // 1~4관 뒤쪽 벽 가운데에 방 이름 (로비에서 문 너머로 보인다). 4관은 뒤에 문이 있어 문 위 표지로 대신한다
+  for (const R of ROOMS) {
+    const [ox, oz] = R.out;
+    const [ln, ls] = R.name.split(' · ');
+    if (R.back) continue;
+    const many = R.ids.length > 10;
+    const t = title(ls, ln, ink(R), many ? 2.1 : 2.5);
+    hang(t, R.cx + ox * (S - 0.02), many ? 3.35 : 2.15, R.cz + oz * (S - 0.02), -ox, -oz);
+  }
+  // 로비 북쪽 벽: 제목과 안내도
+  const lw = LOBBY.cz - S + 0.17;
+  hang(title('도트 갤러리', `전시실 ${ROOMS.length}곳 · 작품 ${ROOMS.reduce((n, R) => n + R.ids.length, 0)}점`, ink(LOBBY), 3.0), -3.75, 2.15, lw, 0, 1);
+  const map = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9 * 0.8), decal({ map: mapTex(), toneMapped: false }));
+  hang(map, 3.75, 1.75, lw, 0, 1);
+
+  // 화분: 로비 네 모서리, 5관 안쪽 두 모서리
+  for (const [i, [px, pz]] of [[-1, -1], [1, -1], [-1, 1], [1, 1]].entries()) plant(LOBBY.cx + px * (S - 0.7), LOBBY.cz + pz * (S - 0.7), i);
+  const R5 = ROOMS[4];
+  for (const zs of [-1, 1]) plant(R5.cx + R5.out[0] * (S - 0.7), R5.cz + zs * (S - 0.7), 8 + zs);
 
   scene.add(new THREE.HemisphereLight('#fff3e2', '#3a2c20', 0.55));
+}
+
+// 벽에 붙는 평면(그림자, 빛, 글씨)이 벽과 겹쳐 깜빡이지 않도록 앞으로 당겨 그린다
+function decal(opts) {
+  return new THREE.MeshBasicMaterial({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, ...opts });
+}
+
+// 로비 안내도 (위가 북쪽)
+function mapTex() {
+  return canvasTex(800, 640, (g, W, H) => {
+    g.fillStyle = '#f6f2ea'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#3b2c21'; g.lineWidth = 6; g.strokeRect(3, 3, W - 6, H - 6);
+    g.fillStyle = '#3a2c22'; g.font = `700 40px ${FONT}`; g.textAlign = 'left'; g.fillText('안내도', 36, 62);
+    const cell = 150, x0 = W / 2 - cell * 2, z0 = 110;          // x: -30..18m, z: -18..18m
+    const px = (x) => x0 + ((x + 30) / 12) * cell, pz = (z) => z0 + ((z + 18) / 12) * cell;
+    const draw = (sp, label, sub) => {
+      const x = px(sp.cx - S), y = pz(sp.cz - S);
+      g.fillStyle = sp.dark ? '#3a3f48' : '#e4dccd';
+      g.fillRect(x + 3, y + 3, cell - 6, cell - 6);
+      g.fillStyle = sp.dark ? '#f1ede6' : '#3a2c22'; g.textAlign = 'center';
+      g.font = `700 34px ${FONT}`; g.fillText(label, x + cell / 2, y + cell / 2 + (sub ? -4 : 12));
+      if (sub) {
+        let fs = 22;
+        do { g.font = `500 ${fs}px ${FONT}`; fs -= 1; } while (g.measureText(sub).width > cell - 16 && fs > 12);
+        g.fillText(sub, x + cell / 2, y + cell / 2 + 30);
+      }
+    };
+    draw(LOBBY, '로비', '지금 여기');
+    for (const R of ROOMS) { const [n, s] = R.name.split(' · '); draw(R, n, s); }
+  });
 }
 
 function plant(x, z, seed) {
@@ -408,7 +451,7 @@ function makeArt(a, idx, slot, room) {
     g.add(m);
   }
   // 매트 안쪽 얇은 그림자 테두리
-  const lip = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.024, h + 0.024), new THREE.MeshBasicMaterial({ color: '#2a241e' }));
+  const lip = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.024, h + 0.024), new THREE.MeshBasicMaterial({ color: '#2a241e', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
   lip.position.z = 0.0305; g.add(lip);
 
   // 스프라이트 시트 텍스처
@@ -422,17 +465,17 @@ function makeArt(a, idx, slot, room) {
   tex.minFilter = big ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   tex.anisotropy = maxAniso;
   tex.repeat.set(1 / a.cols, 1 / a.rows);
-  const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
   art.position.z = 0.032;
   art.userData.idx = idx;
   g.add(art);
 
   // 벽에 지는 부드러운 그림자, 조명 빛 웅덩이
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(OW + 0.5, OH + 0.5),
-    new THREE.MeshBasicMaterial({ alphaMap: SHADOW, color: '#000000', transparent: true, opacity: ROOMS[room].dark ? 0.5 : 0.32, depthWrite: false }));
+    decal({ alphaMap: SHADOW, color: '#000000', transparent: true, opacity: ROOMS[room].dark ? 0.5 : 0.32 }));
   sh.position.set(0.03, -0.07, 0.004); g.add(sh);
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(OW + 1.6, OH + 2.0),
-    new THREE.MeshBasicMaterial({ map: POOL, transparent: true, opacity: ROOMS[room].dark ? 0.5 : 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    decal({ map: POOL, transparent: true, opacity: ROOMS[room].dark ? 0.5 : 0.55, blending: THREE.AdditiveBlending }));
   pool.position.set(0, 0.35, 0.002); g.add(pool);
 
   // 명판
@@ -468,28 +511,30 @@ function makeArt(a, idx, slot, room) {
 }
 
 function buildTracks() {
-  // 벽을 따라 달린 조명 레일
-  for (let r = 0; r < ROOMS.length; r++) {
-    const mat = new THREE.MeshStandardMaterial({ color: ROOMS[r].dark ? '#cfcfcf' : '#222222', metalness: 0.5, roughness: 0.4 });
-    const a = X0 + r * ROOM_W, cx = a + ROOM_W / 2;
-    box(ROOM_W - 1.2, 0.04, 0.05, mat, cx, ROOM_H - 0.02, -HALF_Z + 1.25);
-    box(ROOM_W - 1.2, 0.04, 0.05, mat, cx, ROOM_H - 0.02, HALF_Z - 1.25);
-    box(0.05, 0.04, HALF_Z * 2 - 2.5, mat, a + 1.25, ROOM_H - 0.02, 0);
-    box(0.05, 0.04, HALF_Z * 2 - 2.5, mat, a + ROOM_W - 1.25, ROOM_H - 0.02, 0);
+  // 벽을 따라 달린 조명 레일 (전시실마다)
+  for (const R of ROOMS) {
+    const mat = new THREE.MeshStandardMaterial({ color: R.dark ? '#cfcfcf' : '#222222', metalness: 0.5, roughness: 0.4 });
+    const { cx, cz } = R;
+    box(S * 2 - 1.2, 0.04, 0.05, mat, cx, ROOM_H - 0.02, cz - S + 1.25);
+    box(S * 2 - 1.2, 0.04, 0.05, mat, cx, ROOM_H - 0.02, cz + S - 1.25);
+    box(0.05, 0.04, S * 2 - 2.5, mat, cx - S + 1.25, ROOM_H - 0.02, cz);
+    box(0.05, 0.04, S * 2 - 2.5, mat, cx + S - 1.25, ROOM_H - 0.02, cz);
   }
 }
 
-// 휴대폰 메모리를 아끼려고, 지금 있는 전시실과 바로 옆 전시실의 그림만 GPU에 올려 둔다.
-// 먼 전시실 그림은 어두운 빈 텍스처로 바꿔 두고, 가까워지면 다시 올린다.
+// 휴대폰 메모리를 아끼려고, 지금 있는 곳에서 가까운 전시실(방 중심끼리 20m 안쪽)의 그림만 GPU에 올려 둔다.
+// 로비에서는 1~4관, 4관에서는 로비 쪽 방들과 5관. 먼 전시실 그림은 어두운 빈 텍스처로 바꿔 두고, 가까워지면 다시 올린다.
 const FAR_TEX = new THREE.DataTexture(new Uint8Array([40, 40, 44, 255]), 1, 1);
 FAR_TEX.needsUpdate = true;
 let residentRoom = -1;
 function updateResidency() {
-  const r = roomAt(state.pos.x);
+  const r = roomAt(state.pos.x, state.pos.z);
   if (r === residentRoom) return;
   residentRoom = r;
+  const here = spaceOf(r);
   for (const a of arts) {
-    const near = Math.abs(a.room - r) <= 1;
+    const R = ROOMS[a.room];
+    const near = Math.hypot(R.cx - here.cx, R.cz - here.cz) < 20;
     if (near && a.mat.map !== a.tex) a.mat.map = a.tex;
     else if (!near && a.mat.map === a.tex) { a.mat.map = FAR_TEX; a.tex.dispose(); }
   }
@@ -543,8 +588,8 @@ async function load() {
 // 조작
 // ---------------------------------------------------------------------------
 const state = {
-  pos: new THREE.Vector3(-2.4, EYE, 0),
-  yaw: Math.PI / 2, pitch: 0.02,
+  pos: new THREE.Vector3(0, EYE, 4.5),   // 로비 남쪽에서 1관(북쪽)을 바라보며 시작
+  yaw: 0, pitch: 0.02,
   keys: new Set(), stick: { x: 0, y: 0 },
   walk: 0, mode: 'walk', focus: -1, tween: null, shift: 0, shiftTarget: 0,
 };
@@ -642,6 +687,13 @@ const info = $('info');
 
 function focusArt(i) {
   const a = arts[i];
+  // 다른 방의 작품이면 벽을 뚫고 날아가지 않도록 그 방 안쪽으로 먼저 옮긴다
+  if (roomAt(state.pos.x, state.pos.z) !== a.room) {
+    const near = a.center.clone().addScaledVector(a.normal, 3.2);
+    near.y = EYE;
+    state.pos.copy(near);
+    state.yaw = Math.atan2(a.normal.x, a.normal.z);
+  }
   state.mode = 'focus'; state.focus = i;
   showInfo(a);
   const vh = innerHeight;
@@ -765,12 +817,7 @@ $('helpBtn').addEventListener('click', () => {
 });
 
 function jumpTo(i) {
-  // 다른 방이면 그 작품 앞쪽으로 바로 옮긴 뒤 다가간다
-  const a = arts[i];
-  const near = a.center.clone().addScaledVector(a.normal, 3.2);
-  near.y = EYE;
-  if (roomAt(state.pos.x) !== a.room) state.pos.copy(near);
-  focusArt(i);
+  focusArt(i);   // 다른 방이면 focusArt가 그 방으로 먼저 옮긴다
 }
 
 // ---------------------------------------------------------------------------
@@ -778,11 +825,20 @@ function jumpTo(i) {
 // ---------------------------------------------------------------------------
 const R_BODY = 0.38;
 function blocked(x, z) {
-  if (x < X0 + R_BODY || x > X1 - R_BODY || z < -HALF_Z + R_BODY || z > HALF_Z - R_BODY) return true;
-  for (let r = 1; r < ROOMS.length; r++) {
-    const bx = X0 + r * ROOM_W;
-    if (Math.abs(x - bx) < 0.15 + R_BODY && Math.abs(z) > DOOR_HALF - R_BODY) return true;
+  // 방 안쪽(벽에서 몸 반지름만큼 떨어진 곳)이거나 문을 지나는 통로면 걸을 수 있다
+  let free = false;
+  for (const sp of SPACES) {
+    if (Math.abs(x - sp.cx) < S - R_BODY && Math.abs(z - sp.cz) < S - R_BODY) { free = true; break; }
   }
+  if (!free) {
+    const open = DOOR_HALF - TRIM - R_BODY, depth = 0.19 + R_BODY + 0.05;
+    for (const d of DOORS) {
+      const along = d.o[0] === 0;
+      const t = along ? x - d.x : z - d.z, n = along ? z - d.z : x - d.x;
+      if (Math.abs(t) < open && Math.abs(n) < depth) { free = true; break; }
+    }
+  }
+  if (!free) return true;
   for (const c of colliders) {
     if (x > c.x0 - R_BODY && x < c.x1 + R_BODY && z > c.z0 - R_BODY && z < c.z1 + R_BODY) return true;
   }
@@ -845,7 +901,7 @@ function updateHint(dt) {
     if (i >= 0) hint.textContent = `${isTouch ? '탭' : '클릭'}해서 감상 · ${arts[i].data.title}`;
     hint.classList.toggle('on', i >= 0);
   }
-  const rn = ROOMS[roomAt(state.pos.x)].name;
+  const rn = spaceOf(roomAt(state.pos.x, state.pos.z)).name;
   if ($('roomName').textContent !== rn) $('roomName').textContent = rn;
 }
 

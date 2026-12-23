@@ -20,6 +20,9 @@ const ROOMS = [
     ids: ['x_neon_city', 'x_cp_street', 'x_warped_city', 'x_skyline_night', 'x_cp_night_city', 'x_monorail', 'x_skyline_sunset', 'x_cp_sunset_city', 'x_cp_sea', 'x_mountain_dusk'] },
   { name: '4관 · 그 시절 일본의 거리', wall: '#e6dcc8', trim: '#4a3626', dark: false,
     ids: ['y_crossing', 'y_seaside_train', 'y_rooftop', 'y_tatami_room', 'x_sakura_city', 'y_vending', 'y_konbini', 'y_yatai', 'y_city_pop_drive', 'x_rainy_window'] },
+  { name: '5관 · 환상의 풍경', wall: '#26302d', trim: '#141a18', dark: true,
+    ids: ['z_moss_forest', 'z_sea_stacks', 'z_cliff_temple', 'z_night_falls', 'z_snow_forest', 'z_crystal_cave',
+      'z_dark_mountain', 'z_cave_sea', 'z_desert_gate', 'z_night_ruins', 'z_violet_castle', 'z_hill_ruins'] },
 ];
 const X1 = X0 + ROOM_W * ROOMS.length;  // 마지막 전시실의 동쪽 벽
 const roomAt = (x) => THREE.MathUtils.clamp(Math.floor((x - X0) / ROOM_W), 0, ROOMS.length - 1);
@@ -29,7 +32,8 @@ function slotsFor(room) {
   const a = X0 + room * ROOM_W, b = a + ROOM_W;
   const first = room === 0, last = room === ROOMS.length - 1;
   const list = [];
-  const xs = [a + 3, a + 6, a + 9];
+  // 작품이 10점을 넘으면 긴 벽에 4점씩 건다
+  const xs = ROOMS[room].ids.length > 10 ? [a + 2.25, a + 4.75, a + 7.25, a + 9.75] : [a + 3, a + 6, a + 9];
   for (const x of xs) list.push({ p: [x, ART_CY, -HALF_Z], n: [0, 0, 1] });            // 북쪽 벽
   if (last) {                                                                           // 동쪽: 바깥 벽 또는 칸막이
     list.push({ p: [b, ART_CY, -2.6], n: [-1, 0, 0] }, { p: [b, ART_CY, 2.6], n: [-1, 0, 0] });
@@ -370,7 +374,7 @@ function placard(idx, a) {
     g.fillStyle = '#7c7166'; g.font = `400 28px ${FONT}`;
     if (a.credit) {
       g.fillText(`${a.credit.author}`, 34, 178);
-      g.fillText(`${a.credit.license} · OpenGameArt.org`, 34, 214);
+      g.fillText(a.credit.url ? `${a.credit.license} · OpenGameArt.org` : a.credit.license, 34, 214);
     } else {
       g.fillText(`도트 애니메이션 · ${a.w}×${a.h}`, 34, 178);
       g.fillText(`${a.frames}프레임 · 2026`, 34, 214);
@@ -410,7 +414,8 @@ function makeArt(a, idx, slot, room) {
   // 스프라이트 시트 텍스처
   const tex = a.tex;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
+  // 받은 움짤은 크기를 줄였으므로 부드럽게, 직접 그린 도트는 또렷하게
+  tex.magFilter = a.smooth ? THREE.LinearFilter : THREE.NearestFilter;
   // 큰 시트는 밉맵을 만들지 않아 메모리를 아낀다 (휴대폰 대비)
   const big = a.w * a.cols * a.h * a.rows > 1.2e6;
   tex.generateMipmaps = !big;
@@ -459,7 +464,7 @@ function makeArt(a, idx, slot, room) {
 
   pickables.push(art);
   const center = p.clone().addScaledVector(n, 0.032);
-  arts.push({ data: a, tex, mesh: art, group: g, center, normal: n, size: [OW + fw * 2, OH + fw * 2], room, idx });
+  arts.push({ data: a, tex, mat: art.material, mesh: art, group: g, center, normal: n, size: [OW + fw * 2, OH + fw * 2], room, idx });
 }
 
 function buildTracks() {
@@ -474,6 +479,22 @@ function buildTracks() {
   }
 }
 
+// 휴대폰 메모리를 아끼려고, 지금 있는 전시실과 바로 옆 전시실의 그림만 GPU에 올려 둔다.
+// 먼 전시실 그림은 어두운 빈 텍스처로 바꿔 두고, 가까워지면 다시 올린다.
+const FAR_TEX = new THREE.DataTexture(new Uint8Array([40, 40, 44, 255]), 1, 1);
+FAR_TEX.needsUpdate = true;
+let residentRoom = -1;
+function updateResidency() {
+  const r = roomAt(state.pos.x);
+  if (r === residentRoom) return;
+  residentRoom = r;
+  for (const a of arts) {
+    const near = Math.abs(a.room - r) <= 1;
+    if (near && a.mat.map !== a.tex) a.mat.map = a.tex;
+    else if (!near && a.mat.map === a.tex) { a.mat.map = FAR_TEX; a.tex.dispose(); }
+  }
+}
+
 function setFrame(a, t) {
   const d = a.data;
   const i = Math.floor(t * d.fps) % d.frames;
@@ -485,6 +506,7 @@ function setFrame(a, t) {
 // 불러오기
 // ---------------------------------------------------------------------------
 let ART_LIST = [];
+const sheetOf = (a) => a.sheet || `${a.id}_sheet.png`;
 async function load() {
   const res = await fetch('art/art.json', { cache: 'no-cache' });
   const list = await res.json();
@@ -495,7 +517,7 @@ async function load() {
   manager.onProgress = (_u, done, total) => { $('bar').style.width = `${(done / total) * 100}%`; };
   const loader = new THREE.TextureLoader(manager);
   await Promise.all(ART_LIST.map((a) => new Promise((ok, fail) => {
-    loader.load(`art/${a.id}_sheet.png`, (t) => { a.tex = t; ok(); }, undefined, fail);
+    loader.load(`art/${sheetOf(a)}`, (t) => { a.tex = t; ok(); }, undefined, fail);
   })));
 
   POOL = poolTex();
@@ -649,10 +671,16 @@ function showInfo(a) {
   $('infoNo').textContent = `${String(a.idx + 1).padStart(2, '0')} / ${arts.length} · ${ROOMS[a.room].name}`;
   $('infoTitle').textContent = d.title;
   $('infoDesc').textContent = d.desc;
-  $('infoMeta').textContent = `도트 ${d.w}×${d.h} · ${d.frames}프레임 · 내려받기 GIF ${d.gifW}×${d.gifH}`;
+  const file = d.file || `${d.id}.gif`;
+  const ext = file.split('.').pop();
+  $('infoMeta').textContent = d.file
+    ? `원본 ${d.gifW}×${d.gifH} · ${d.frames}프레임 · 내려받기는 받은 원본 그대로`
+    : `도트 ${d.w}×${d.h} · ${d.frames}프레임 · 내려받기 GIF ${d.gifW}×${d.gifH}`;
   const cr = $('infoCredit');
   cr.textContent = '';
-  if (d.credit) {
+  if (d.credit && !d.credit.url) {
+    cr.textContent = `${d.credit.author} · 사용자가 보내 준 작품`;
+  } else if (d.credit) {
     cr.append(`원작: ${d.credit.author} · ${d.credit.license} · `);
     const link = document.createElement('a');
     link.href = d.credit.url; link.target = '_blank'; link.rel = 'noopener';
@@ -662,8 +690,9 @@ function showInfo(a) {
     cr.textContent = '이 갤러리를 위해 코드로 직접 그린 작품';
   }
   const dl = $('dlBtn');
-  dl.href = `art/${d.id}.gif`;
-  dl.setAttribute('download', `dot-gallery-${d.id}.gif`);
+  dl.href = `art/${file}`;
+  dl.setAttribute('download', `dot-gallery-${file}`);
+  dl.textContent = `${ext.toUpperCase()} 내려받기`;
   info.classList.add('on');
   document.body.classList.add('focus');
   $('hint').classList.remove('on');
@@ -698,12 +727,13 @@ function buildList() {
     const tb = document.createElement('div');
     tb.className = 'tbox';
     tb.append(th);
-    th.style.backgroundImage = `url(art/${a.id}_sheet.png)`;
+    th.style.backgroundImage = `url(art/${sheetOf(a)})`;
     th.style.backgroundSize = `${a.cols * 100}% ${a.rows * 100}%`;
     const name = document.createElement('span');
     name.textContent = `${String(i + 1).padStart(2, '0')}  ${a.title}`;
     const sm = document.createElement('small');
-    sm.textContent = ROOMS[Math.min(ROOMS.length - 1, Math.floor(i / 10))].name + (a.credit ? ` · ${a.credit.author}` : '');
+    const room = ROOMS.findIndex((R) => R.ids.includes(a.id));
+    sm.textContent = ROOMS[room].name + (a.credit ? ` · ${a.credit.author}` : '');
     b.append(tb, name, sm);
     b.addEventListener('click', () => { closeList(); jumpTo(i); });
     grid.append(b);
@@ -840,13 +870,14 @@ function loop() {
   last = now;
   elapsed += dt;
   update(dt);
+  updateResidency();
   for (const a of arts) setFrame(a, elapsed);
   updateHint(dt);
   renderer.render(scene, camera);
 }
 
 // 시험용: ?still=초 를 주면 시계를 고정하고 한 장만 그린다
-window.__gallery = { state, arts, focusArt, tick: (dt) => update(dt), render: (t) => { elapsed = t; update(0); for (const a of arts) setFrame(a, t); renderer.render(scene, camera); } };
+window.__gallery = { state, arts, focusArt, tick: (dt) => update(dt), render: (t) => { elapsed = t; update(0); updateResidency(); for (const a of arts) setFrame(a, t); renderer.render(scene, camera); } };
 
 load().then(() => {
   update(0);
